@@ -96,3 +96,16 @@ Profile of the same decode: gate+up 27.20%, qkv 16.61%, down 15.30%, o_proj 14.4
 - Reduce kept inline with the four rows in the lanes, 101 instructions per iteration: 101.64 tok/s (micro 23.8 GB/s). Reverted.
 
 Removing 26 of 127 instructions did not change the speed, so the scale and bias work does not limit this loop. `lib/tests/test_matmul4.c:173` compares the batch path with the rows path byte for byte, so the two paths must keep the same float order.
+
+## Matmul core hypotheses
+
+2026-12-03, Flint 1.1, 256 decode tokens after a 300-token prompt, base and variant alternated five times in one run, medians.
+
+- H1, `prfm pldl2strm` one 4-row block (4 KB) ahead per `Lq_chunk` iteration in `_matmul4_rows`: 98.84 to 101.96 tok/s (+3.2%) and 98.83 to 101.23 (+2.4%). Kept. Two blocks ahead: +0.6%. `pldl1keep` one block ahead: +1.5%.
+- H4, NEON greedy argmax in `_sample_token`: sampling 20.16 to 2.79 ms per 256 tokens, decode 99.45 to 100.21 tok/s (+0.8%), token ids identical. Kept.
+- H1 and H4 together: 103.02 to 105.11 tok/s (+2.0%).
+- H2, router in one pool job with the shared expert gate and up: 98.39 to 99.50 (+1.13%) and 99.82 to 99.97 (+0.15%); router plus gate+up 3.153 to 3.159 ms per token. Reverted.
+- H3, SiLU and multiply inside the gate+up job: 99.41 to 99.36 and 102.29 to 102.57 (+0.27%). Reverted.
+- H0, time lost per pool call against the lm_head rate (217 GB/s): wake-up 0.2 to 0.5 us, imbalance 1.3 to 2.7 us, unexplained 1.9 to 5.5 us. One thread runs at 29.1 GB/s in cache and 27.7 to 28.8 GB/s streaming, for every matrix shape of the decode path, so cache misses, first touch and uneven row ranges do not explain it.
+
+Decode reads 1606 MB of weights, scales and biases per token: 165 GB/s at 103 tok/s. lm_head streams at 226 GB/s with 10 threads, 198 with 8, 221 with 14; decode is 96.63, 103.06 and 88.18 tok/s with 8, 10 and 14 threads.

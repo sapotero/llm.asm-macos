@@ -13,21 +13,72 @@ _sample_token:
     fcmp    s0, #0.0
     b.gt    Lsample_soft
     ldr     s1, [x0]
-    mov     x9, #0
-    mov     x10, #1
-Lsample_greedy:
+    mov     x10, #0
+    fcmp    s1, s1
+    b.vs    Lsample_greedy_done
+    dup     v1.4s, v1.s[0]
+    mov     v2.16b, v1.16b
+    mov     v3.16b, v1.16b
+    mov     v4.16b, v1.16b
+    and     x11, x1, #~15
+    mov     x12, x0
+Lsample_greedy_vmax:
+    cmp     x10, x11
+    b.hs    Lsample_greedy_vmax_done
+    ld1     {v16.4s, v17.4s, v18.4s, v19.4s}, [x12], #64
+    fcmgt   v20.4s, v16.4s, v1.4s
+    fcmgt   v21.4s, v17.4s, v2.4s
+    fcmgt   v22.4s, v18.4s, v3.4s
+    fcmgt   v23.4s, v19.4s, v4.4s
+    bit     v1.16b, v16.16b, v20.16b
+    bit     v2.16b, v17.16b, v21.16b
+    bit     v3.16b, v18.16b, v22.16b
+    bit     v4.16b, v19.16b, v23.16b
+    add     x10, x10, #16
+    b       Lsample_greedy_vmax
+Lsample_greedy_vmax_done:
+    fmax    v1.4s, v1.4s, v2.4s
+    fmax    v3.4s, v3.4s, v4.4s
+    fmax    v1.4s, v1.4s, v3.4s
+    fmaxv   s1, v1.4s
+Lsample_greedy_tmax:
     cmp     x10, x1
-    b.hs    Lsample_greedy_done
+    b.hs    Lsample_greedy_tmax_done
     ldr     s2, [x0, x10, lsl #2]
     fcmp    s2, s1
-    b.le    Lsample_greedy_next
+    b.le    Lsample_greedy_tmax_next
     fmov    s1, s2
-    mov     x9, x10
-Lsample_greedy_next:
+Lsample_greedy_tmax_next:
     add     x10, x10, #1
-    b       Lsample_greedy
+    b       Lsample_greedy_tmax
+Lsample_greedy_tmax_done:
+    dup     v1.4s, v1.s[0]
+    mov     x10, #0
+    mov     x12, x0
+Lsample_greedy_vfind:
+    cmp     x10, x11
+    b.hs    Lsample_greedy_find
+    ld1     {v16.4s, v17.4s, v18.4s, v19.4s}, [x12], #64
+    fcmeq   v16.4s, v16.4s, v1.4s
+    fcmeq   v17.4s, v17.4s, v1.4s
+    fcmeq   v18.4s, v18.4s, v1.4s
+    fcmeq   v19.4s, v19.4s, v1.4s
+    orr     v16.16b, v16.16b, v17.16b
+    orr     v18.16b, v18.16b, v19.16b
+    orr     v16.16b, v16.16b, v18.16b
+    umaxv   s16, v16.4s
+    fmov    w13, s16
+    cbnz    w13, Lsample_greedy_find
+    add     x10, x10, #16
+    b       Lsample_greedy_vfind
+Lsample_greedy_find:
+    ldr     s2, [x0, x10, lsl #2]
+    fcmp    s2, s1
+    b.eq    Lsample_greedy_done
+    add     x10, x10, #1
+    b       Lsample_greedy_find
 Lsample_greedy_done:
-    mov     w0, w9
+    mov     w0, w10
     ret
 
 Lsample_soft:
