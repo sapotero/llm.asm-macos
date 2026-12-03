@@ -77,3 +77,13 @@ Token ids unchanged. Kept.
 ## Flint 1.1
 
 2026-12-03. The engine moved to Flint 1.1 INT4 (`RecursiveSI/flint-v1.1-int4`): same architecture and tokenizer, but one BF16 scale and bias per 32 inputs instead of 64. The kernels in `../lib/matmul4.S` and the engine constants follow group 32; Flint 1.0 support and the group-64 path were removed. Decode went from about 113 tok/s (Flint 1.0, 2026-12-02) to 101-104 tok/s; on 2026-12-03 `scripts/bench.sh` gives 103.8 tok/s after a 300-token prompt and 98.3 after 2000 (best of 3). CPU prefill on 300 tokens: 2391 ms, 125.45 tok/s. The fixtures under `../tests/fixtures/gen` and `../tests/fixtures/layers` were regenerated from this engine's CPU path; they are now a regression guard, no longer an fp32 MLX reference.
+
+## Prefetch and spin length
+
+2026-12-03, Flint 1.1, median of five runs of 256 decode tokens after a 300-token prompt, baseline 101.44 tok/s. Ideas taken from `sidx04/llm.asm` (`aarch64/DESIGN.md:820-831`, `aarch64/threads.s:414-424`).
+
+- `prfm` 256 bytes ahead on the four weight row streams of `_matmul4_rows`: 101.09 tok/s. Reverted.
+- `prfm` on the key and value streams of `_attn_block`, 16000-token prompt, median of three: 66.70 to 67.39 tok/s (+1.0%). Reverted.
+- `POOL_SPIN_ITERS` 0x8000: 101.78 tok/s; 0x20000: 102.49 tok/s (+1.0%). Reverted.
+
+Profile of the same decode: gate+up 27.20%, qkv 16.61%, down 15.30%, o_proj 14.46%, lm_head 8.84%, attention 7.71%.
