@@ -1,18 +1,17 @@
 #!/usr/bin/env bash
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-DIR="$ROOT/models/flint"
+DIR="$ROOT/models/flint-v1.1"
 PORT=${PORT:-11600}
 
-serve=0 dl_args=()
+serve=0
 for a in "$@"; do
   case $a in
     --serve) serve=1 ;;
-    --from-rec) dl_args+=(--from-rec) ;;
     -h|--help)
-      echo "usage: scripts/prepare.sh [--serve] [--from-rec]"
+      echo "usage: scripts/prepare.sh [--serve]"
       echo "Checks the machine, downloads the model if needed (scripts/download.sh), runs make and make tok."
-      echo "--serve starts node server/server.mjs on PORT (default 11600); --from-rec is passed to download.sh."
+      echo "--serve starts node server/server.mjs on PORT (default 11600)."
       exit 0 ;;
     *) echo "prepare: unknown argument $a" >&2; exit 2 ;;
   esac
@@ -39,8 +38,8 @@ nm=${nv#v}; nm=${nm%%.*}
 mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))
 pg=$(sysctl -n hw.pagesize)
 avail=$(vm_stat | awk -v pg="$pg" '/Pages (free|inactive|speculative)/ { gsub(/\./, "", $NF); s += $NF } END { printf "%d", s * pg / 1073741824 }')
-[ "$mem" -ge 32 ] && ok "memory ${mem} GB, about ${avail} GB free or inactive" || bad "memory: ${mem} GB, the weights alone are 22.6 GB (32 GB or more needed)"
-[ "$avail" -lt 23 ] && warn "less than 23 GB free or inactive; other processes may be paged out at load"
+[ "$mem" -ge 32 ] && ok "memory ${mem} GB, about ${avail} GB free or inactive" || bad "memory: ${mem} GB, the weights alone are 25.1 GB (32 GB or more needed)"
+[ "$avail" -lt 25 ] && warn "less than 25 GB free or inactive; other processes may be paged out at load"
 pgrep -f '(^|/)rec(-mlx| serve)( |$)' >/dev/null && warn "rec serve is running; it holds its own copy of the weights"
 
 pm=$(pmset -g 2>/dev/null | awk '$1 == "powermode" { print $2 }')
@@ -55,16 +54,16 @@ model_ok() {
   for f in config.json generation_config.json flint-int4.json chat_template.jinja tokenizer.json tokenizer_config.json special_tokens_map.json; do
     [ -f "$DIR/$f" ] || return 1
   done
-  [ "$(size "$DIR/model-00000.safetensors")" = 4745746152 ] && [ "$(size "$DIR/model-00001.safetensors")" = 4682022280 ] &&
-    [ "$(size "$DIR/model-00002.safetensors")" = 4682022280 ] && [ "$(size "$DIR/model-00003.safetensors")" = 4682022280 ] &&
-    [ "$(size "$DIR/model-00004.safetensors")" = 3777099608 ]
+  [ "$(size "$DIR/model-00000.safetensors")" = 5422876384 ] && [ "$(size "$DIR/model-00001.safetensors")" = 5368840168 ] &&
+    [ "$(size "$DIR/model-00002.safetensors")" = 5368840144 ] && [ "$(size "$DIR/model-00003.safetensors")" = 5385629296 ] &&
+    [ "$(size "$DIR/model-00004.safetensors")" = 3507754408 ]
 }
-model_ok || "$ROOT/scripts/download.sh" ${dl_args[@]+"${dl_args[@]}"}
+model_ok || "$ROOT/scripts/download.sh"
 model_ok && ok "model $DIR (sizes; scripts/download.sh verifies sha256)" || bad "model $DIR (run: scripts/download.sh)"
 
 if [ "$fail" = 0 ]; then
   make -s -C "$ROOT" >/dev/null && ok "make: build/asm-llm" || bad "make (run make in $ROOT for the error)"
-  make -s -C "$ROOT" tok >/dev/null && ok "make tok: models/flint/tokenizer.bin" || bad "make tok"
+  make -s -C "$ROOT" tok >/dev/null && ok "make tok: models/flint-v1.1/tokenizer.bin" || bad "make tok"
 fi
 
 if [ "$fail" != 0 ]; then

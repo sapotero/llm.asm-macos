@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 
 const STEP_MS = 900_000
-const eng = spawn('build/serve_driver', ['models/flint'], { stdio: ['pipe', 'pipe', 'inherit'] })
+const eng = spawn('build/serve_driver', ['models/flint-v1.1'], { stdio: ['pipe', 'pipe', 'inherit'] })
 const fail = m => { console.error(`FAIL ${m}`); eng.kill('SIGKILL'); process.exit(1) }
 const onExit = c => fail(`engine exited with ${c}`)
 eng.on('exit', onExit)

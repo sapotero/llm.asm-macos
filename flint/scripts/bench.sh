@@ -96,7 +96,7 @@ serve_reqs() {
 
 make_reqs() {
   node -e '
-const fs = require("fs"), v = JSON.parse(fs.readFileSync("models/flint/tokenizer.json", "utf8")).model.vocab, u2b = {}, inv = []
+const fs = require("fs"), v = JSON.parse(fs.readFileSync("models/flint-v1.1/tokenizer.json", "utf8")).model.vocab, u2b = {}, inv = []
 for (let b = 0, n = 0; b < 256; b++) u2b[(b >= 0x21 && b <= 0x7e) || (b >= 0xa1 && b <= 0xac) || b >= 0xae ? b : 0x100 + n++] = b
 for (const s in v) inv[v[s]] = s
 const text = f => Buffer.from(fs.readFileSync(f, "utf8").trim().split(",").slice(1, -1).flatMap(i => [...(inv[+i] ?? "")].map(c => u2b[c.charCodeAt(0)]).filter(b => b >= 0))).toString("utf8")

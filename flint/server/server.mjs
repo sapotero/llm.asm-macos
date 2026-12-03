@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process'
 import { randomBytes, randomInt } from 'node:crypto'
 
 const root = path.resolve(import.meta.dirname, '..')
-const modelDir = path.resolve(root, process.env.MODEL ?? 'models/flint')
+const modelDir = path.resolve(root, process.env.MODEL ?? 'models/flint-v1.1')
 const enginePath = path.resolve(root, process.env.ENGINE ?? 'build/asm-llm')
 const port = +(process.env.PORT ?? 11600)
 const SPECIAL = ['<|begin_of_text|>', '<|end_of_text|>', '<|system|>', '<|developer|>', '<|user|>', '<|assistant|>', '<|observation|>']
