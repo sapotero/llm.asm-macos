@@ -1,8 +1,8 @@
 #ifndef LIB_H
 #define LIB_H
 
-#define GROUP 64
-#define GROUP_SHIFT 6
+#define GROUP 32
+#define GROUP_SHIFT 5
 
 #define ATTN_HEAD_DIM 128
 #define ATTN_GROUP_HEADS 8

@@ -18,8 +18,8 @@
 #define B_SCR 208
 #define INPUTS_PER_BLOCK 4
 #define ROWS_PER_PAIR 2
-#define GROUP_BYTES 128
-#define GROUP_RESID 64
+#define CHUNK_BYTES 128
+#define CHUNK_RESID 64
 #define HALF_BYTES 32
 
 .macro expand_u8 b
@@ -56,9 +56,9 @@
     stp     q24, q25, [x3], #32
 .endm
 
-.macro absmax v
+.macro absmax m, v
     fabs    v2.4s, \v\().4s
-    fmax    v1.4s, v1.4s, v2.4s
+    fmax    \m\().4s, \m\().4s, v2.4s
 .endm
 
 .macro next_row w, s, b, pw, ps, pb, n
@@ -78,11 +78,11 @@
     movi    \d\().16b, #0
 .endm
 
-.macro quant a, b, c, d
-    fmul    \a\().4s, \a\().4s, v3.s[0]
-    fmul    \b\().4s, \b\().4s, v3.s[0]
-    fmul    \c\().4s, \c\().4s, v3.s[0]
-    fmul    \d\().4s, \d\().4s, v3.s[0]
+.macro quant a, b, c, d, l
+    fmul    \a\().4s, \a\().4s, v3.s[\l]
+    fmul    \b\().4s, \b\().4s, v3.s[\l]
+    fmul    \c\().4s, \c\().4s, v3.s[\l]
+    fmul    \d\().4s, \d\().4s, v3.s[\l]
     fcvtns  v0.4s, \a\().4s
     fcvtns  v1.4s, \b\().4s
     fcvtns  v2.4s, \c\().4s
@@ -126,19 +126,19 @@
     usdot   \acc2\().4s, v5.16b, \y1\().16b
 .endm
 
-.macro wrow acc1, acc2, ptr
-    half  \acc1, \acc2, \ptr, v0, v1, v6, v7
-    half  \acc1, \acc2, \ptr, v2, v3, v29, v30
+.macro wrow a, b, c, d, ptr
+    half  \a, \b, \ptr, v0, v1, v6, v7
+    half  \c, \d, \ptr, v2, v3, v29, v30
 .endm
 
-.macro gstep a, b, c, d, e, f, g, h
+.macro gstep
     ld1     {v0.16b-v3.16b}, [x26], #64
     ldp     q6, q7, [x26], #32
     ldp     q29, q30, [x26], #32
-    wrow  \a, \b, x13
-    wrow  \c, \d, x14
-    wrow  \e, \f, x15
-    wrow  \g, \h, x16
+    wrow  v8, v9, v10, v11, x13
+    wrow  v12, v13, v14, v15, x14
+    wrow  v16, v17, v18, v19, x15
+    wrow  v20, v21, v22, v23, x16
 .endm
 
 .macro reduce a0, a1, a2, a3, f, sp, bp, t0, t1
@@ -159,7 +159,7 @@
 
 .macro binput q, off, m0, m1, r0, r1
     ldp     q4, q6, [\q, #\off]
-    ldp     q5, q7, [\q, #(GROUP_RESID + \off)]
+    ldp     q5, q7, [\q, #(CHUNK_RESID + \off)]
     usdot   \m0\().4s, v0.16b, v4.16b
     usdot   \m1\().4s, v2.16b, v4.16b
     usdot   \r0\().4s, v0.16b, v5.16b
@@ -197,12 +197,6 @@
 .endm
 
 .macro bgroup f0, f1
-    bhalf   0
-    bhalf   HALF_BYTES
-    add     x13, x13, #GROUP_BYTES
-    add     x14, x14, #GROUP_BYTES
-    add     x15, x15, #GROUP_BYTES
-    add     x16, x16, #GROUP_BYTES
     bsum    v0, v1, v2, v16, v17, v18, v19, v8, v9, v10, v11, v29
     bsum    v4, v5, v6, v20, v21, v22, v23, v12, v13, v14, v15, v30
     ld1     {v1.s}[0], [x25], x23
@@ -245,10 +239,10 @@
     .globl  _matmul4_prep
     .p2align 4
 _matmul4_prep:
-    lsr     x5, x1, #GROUP_SHIFT
+    lsr     x5, x1, #(GROUP_SHIFT + CHUNK_SHIFT)
     cbz     x5, Lqp_done
     add     x3, x2, x1, lsl #1
-    add     x4, x3, x5, lsl #2
+    add     x4, x3, x5, lsl #3
     mov     w6, #Q8_MAX
     scvtf   s6, w6
     mov     w6, #RESID_SCALE
@@ -273,36 +267,37 @@ Lqp_group:
     fadd    v3.4s, v3.4s, v4.4s
     fadd    v0.4s, v0.4s, v2.4s
     fadd    v1.4s, v1.4s, v3.4s
-    fadd    v0.4s, v0.4s, v1.4s
+    faddp   v0.4s, v0.4s, v1.4s
     faddp   v0.4s, v0.4s, v0.4s
-    faddp   s0, v0.2s
-    str     s0, [x4], #4
+    str     d0, [x4], #8
     fabs    v1.4s, v16.4s
-    absmax  v17
-    absmax  v18
-    absmax  v19
-    absmax  v20
-    absmax  v21
-    absmax  v22
-    absmax  v23
-    absmax  v24
-    absmax  v25
-    absmax  v26
-    absmax  v27
-    absmax  v28
-    absmax  v29
-    absmax  v30
-    absmax  v31
-    fmaxv   s1, v1.4s
-    fdiv    s2, s1, s6
-    scvtf   s7, w6
-    fdiv    s2, s2, s7
-    str     s2, [x3], #4
-    fdiv    s3, s6, s1
-    quant v16, v17, v18, v19
-    quant v20, v21, v22, v23
-    quant v24, v25, v26, v27
-    quant v28, v29, v30, v31
+    absmax  v1, v17
+    absmax  v1, v18
+    absmax  v1, v19
+    absmax  v1, v20
+    absmax  v1, v21
+    absmax  v1, v22
+    absmax  v1, v23
+    fabs    v4.4s, v24.4s
+    absmax  v4, v25
+    absmax  v4, v26
+    absmax  v4, v27
+    absmax  v4, v28
+    absmax  v4, v29
+    absmax  v4, v30
+    absmax  v4, v31
+    fmaxp   v1.4s, v1.4s, v4.4s
+    fmaxp   v1.4s, v1.4s, v1.4s
+    dup     v7.2s, v6.s[0]
+    dup     v5.2s, v6.s[1]
+    fdiv    v2.2s, v1.2s, v7.2s
+    fdiv    v2.2s, v2.2s, v5.2s
+    str     d2, [x3], #8
+    fdiv    v3.2s, v7.2s, v1.2s
+    quant v16, v17, v18, v19, 0
+    quant v20, v21, v22, v23, 0
+    quant v24, v25, v26, v27, 1
+    quant v28, v29, v30, v31, 1
     uzp1    v0.16b, v17.16b, v21.16b
     uzp2    v1.16b, v17.16b, v21.16b
     uzp1    v2.16b, v25.16b, v29.16b
@@ -367,8 +362,7 @@ Lq_block:
     zero4   v20, v21, v22, v23
     zero4   v24, v25, v26, v27
 Lq_chunk:
-    gstep v8, v9, v12, v13, v16, v17, v20, v21
-    gstep v10, v11, v14, v15, v18, v19, v22, v23
+    gstep
     ldr     d29, [x27], #8
     ldr     d30, [x28], #8
     reduce v8, v9, v10, v11, v24, x17, x22, 0, 1
@@ -485,7 +479,13 @@ Lb_inputs:
     movi    v29.16b, #0
     movi    v30.16b, #0
 Lb_chunk:
+    bhalf   0
     bgroup  v24, v25
+    bhalf   HALF_BYTES
+    add     x13, x13, #CHUNK_BYTES
+    add     x14, x14, #CHUNK_BYTES
+    add     x15, x15, #CHUNK_BYTES
+    add     x16, x16, #CHUNK_BYTES
     bgroup  v26, v27
     subs    x17, x17, #1
     b.ne    Lb_chunk
@@ -544,11 +544,8 @@ Lembed_group:
     dup     v30.4s, v30.s[0]
     dup     v29.4s, v29.s[0]
     ldp     q0, q1, [x0], #32
-    ldp     q2, q3, [x0], #32
     embed_block v0
     embed_block v1
-    embed_block v2
-    embed_block v3
     subs    x4, x4, #1
     b.ne    Lembed_group
 Lembed_done:

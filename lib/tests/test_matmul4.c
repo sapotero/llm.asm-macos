@@ -55,31 +55,31 @@ static float gauss(void) {
 }
 
 static void quantize(const float *x, long in_dim, int16_t *q, float *xs, double *xsum) {
-    for (long g = 0; g < in_dim / 64; g++) {
-        const float *xg = x + g * 64;
+    for (long g = 0; g < in_dim / 32; g++) {
+        const float *xg = x + g * 32;
         float m = 0;
         xsum[g] = 0;
-        for (int i = 0; i < 64; i++) {
+        for (int i = 0; i < 32; i++) {
             m = fmaxf(m, fabsf(xg[i]));
             xsum[g] += xg[i];
         }
         float inv = 127.0f / m;
         xs[g] = m / 127.0f / 254.0f;
-        for (int i = 0; i < 64; i++) {
+        for (int i = 0; i < 32; i++) {
             float t = xg[i] * inv, hi = rintf(t);
-            q[g * 64 + i] = m == 0 ? 0 : (int16_t)(hi * 254 + rintf((t - hi) * 254.0f));
+            q[g * 32 + i] = m == 0 ? 0 : (int16_t)(hi * 254 + rintf((t - hi) * 254.0f));
         }
     }
 }
 
 static int test_matmul4(long in_dim, int gaussian) {
-    long rows = 37, groups = in_dim / 64;
+    long rows = 37, groups = in_dim / 32;
     uint8_t *w = malloc(rows * in_dim / 2);
     uint16_t *s = malloc(rows * groups * 2), *b = malloc(rows * groups * 2);
     float *x = malloc(in_dim * 4), *o1 = calloc(rows, 4), *o2 = calloc(rows, 4), *xs = malloc(groups * 4);
     double *xsum = malloc(groups * 8);
     int16_t *q = malloc(in_dim * 2);
-    void *prep = aligned_alloc(64, (in_dim * 5 + in_dim / 8 + 63) & ~63L);
+    void *prep = aligned_alloc(64, (in_dim * 2 + in_dim / 4 + 63) & ~63L);
     for (long i = 0; i < rows * in_dim / 2; i++) w[i] = rnd();
     for (long i = 0; i < rows * groups; i++) {
         float sc = uni(0.001f, 0.05f);
@@ -100,7 +100,7 @@ static int test_matmul4(long in_dim, int gaussian) {
         for (long g = 0; g < groups; g++) {
             double sc = bf(s[r * groups + g]), bi = bf(b[r * groups + g]), xa = 0;
             long dot = 0;
-            for (long i = g * 64; i < g * 64 + 64; i++) {
+            for (long i = g * 32; i < g * 32 + 32; i++) {
                 uint8_t byte = w[r * in_dim / 2 + i / 2];
                 int qw = (i & 1) ? byte >> 4 : byte & 15;
                 dot += qw * q[i];
@@ -122,7 +122,7 @@ static int test_matmul4(long in_dim, int gaussian) {
 }
 
 static void bench(long in_dim) {
-    long rows = (1L << 29) / in_dim, groups = in_dim / 64;
+    long rows = (1L << 29) / in_dim, groups = in_dim / 32;
     size_t wbytes = rows * in_dim / 2;
     uint64_t *w = malloc(wbytes);
     uint16_t *s = malloc(rows * groups * 2), *b = malloc(rows * groups * 2);
@@ -145,10 +145,10 @@ static void bench(long in_dim) {
     free(w), free(s), free(b), free(x), free(out), free(prep);
 }
 
-static long prep_stride(long in_dim) { return (in_dim * 2 + in_dim / 8 + 63) & ~63L; }
+static long prep_stride(long in_dim) { return (in_dim * 2 + in_dim / 4 + 63) & ~63L; }
 
 static int test_batch(long in_dim) {
-    long rows = 37, groups = in_dim / 64, ps = prep_stride(in_dim), ostride = rows + 3;
+    long rows = 37, groups = in_dim / 32, ps = prep_stride(in_dim), ostride = rows + 3;
     uint8_t *w = malloc(rows * in_dim / 2);
     uint16_t *s = malloc(rows * groups * 2), *b = malloc(rows * groups * 2);
     float *x = malloc(in_dim * 4), *ref = malloc(64 * rows * 4), *out = malloc(64 * ostride * 4);
@@ -216,7 +216,7 @@ static double run(struct job job, int nth) {
 }
 
 static void bench_batch(long in_dim) {
-    long rows = (1L << 29) / in_dim, groups = in_dim / 64, ps = prep_stride(in_dim);
+    long rows = (1L << 29) / in_dim, groups = in_dim / 32, ps = prep_stride(in_dim);
     size_t wbytes = rows * in_dim / 2;
     uint64_t *w = malloc(wbytes);
     uint16_t *s = malloc(rows * groups * 2), *b = malloc(rows * groups * 2);
@@ -243,9 +243,9 @@ static void bench_batch(long in_dim) {
 }
 
 static int test_embed(void) {
-    long dim = 2048, groups = dim / 64;
+    long dim = 2048, groups = dim / 32;
     uint8_t w[2048];
-    uint16_t s[32], b[32];
+    uint16_t s[64], b[64];
     float out[2048];
     for (long i = 0; i < dim; i++) w[i] = rnd();
     for (long g = 0; g < groups; g++) {
@@ -255,7 +255,7 @@ static int test_embed(void) {
     embed_row8(w, s, b, out, dim);
     int ok = 1;
     for (long i = 0; i < dim; i++) {
-        double q = w[i] * bf(s[i / 64]), bi = bf(b[i / 64]);
+        double q = w[i] * bf(s[i / 32]), bi = bf(b[i / 32]);
         ok &= close_to(out[i], q + bi, fabs(q) + fabs(bi));
     }
     return ok;
