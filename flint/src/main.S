@@ -149,7 +149,7 @@ usage_text:
     .ascii  "  -p <prompt>          Prompt text (default: Hello!)\n"
     .ascii  "  -n <count>           Max generated tokens (default: 256)\n"
     .ascii  "  -t <threads>         Thread count, at most 64 (default: number of P-cores)\n"
-    .ascii  "  -c <tokens>          Context length, at most 262144 (default: 32768)\n"
+    .ascii  "  -c <tokens>          Context length, at most 262144 (default: 131072)\n"
     .ascii  "  --raw                Do not wrap the prompt in <|user|>...<|assistant|>\n"
     .ascii  "  --tokens <csv>       Pass exact comma-separated token ids\n"
     .ascii  "  --temp <float>       Temperature, 0 = greedy (default: 1.0)\n"

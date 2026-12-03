@@ -22,7 +22,7 @@ With the server running:
 OPENCODE_CONFIG=/path/to/llm.asm-macos/flint/opencode.jsonc opencode -m asm/flint
 ```
 
-The config defines a provider `asm` with `baseURL` `http://127.0.0.1:11600/v1` (edit the port if you set `PORT`) and a model `flint` with a 32768-token context, the engine default, and `max_completion_tokens` 8192. The `apiKey` is a placeholder; the server does not check it. Tested with opencode v2.1.4 on a file-reading task.
+The config defines a provider `asm` with `baseURL` `http://127.0.0.1:11600/v1` (edit the port if you set `PORT`) and a model `flint` with a 131072-token context, the engine default, and `max_completion_tokens` 8192. The `apiKey` is a placeholder; the server does not check it. Tested with opencode v2.1.4 on a file-reading task.
 
 ## Requirements and model download
 
@@ -47,7 +47,7 @@ Flags, from the usage text in `src/main.S`:
 - `-p <prompt>` prompt text, default `Hello!`
 - `-n <count>` maximum generated tokens, default 256
 - `-t <threads>` at most 64; default the number of P-cores
-- `-c <tokens>` context length, at most 262144, default 32768
+- `-c <tokens>` context length, at most 262144, default 131072
 - `--raw` do not wrap the prompt in `<|user|>...<|assistant|>`
 - `--tokens <csv>` exact comma-separated token ids
 - `--temp <float>` temperature, 0 is greedy, default 1.0
@@ -63,7 +63,7 @@ Flags, from the usage text in `src/main.S`:
 
 ## Server and API
 
-`scripts/serve.sh` (or `make serve`) builds and runs `node server/server.mjs`. The server uses only the Node standard library, listens on `127.0.0.1`, and runs one engine child, `ENGINE` (default `build/asm-llm`) with `MODEL` (default `models/flint`). `CTX` sets the context size in tokens (default 32768, at most 262144). Requests are served one at a time.
+`scripts/serve.sh` (or `make serve`) builds and runs `node server/server.mjs`. The server uses only the Node standard library, listens on `127.0.0.1`, and runs one engine child, `ENGINE` (default `build/asm-llm`) with `MODEL` (default `models/flint`). `CTX` sets the context size in tokens (default 131072, at most 262144). Requests are served one at a time.
 
 - `GET /v1/models` lists one model, `flint`.
 - `POST /v1/chat/completions` accepts `messages`, `tools`, `tool_choice` (`auto`, `none`, `required` or a named function), `response_format` (`text`, `json_object`, `json_schema`), `stream` with `stream_options.include_usage`, `max_tokens` or `max_completion_tokens` (default 4096), `n` (1 to 128), `temperature`, `top_p`, `top_k`, `seed`, `presence_penalty`, `frequency_penalty`, `stop` (a string or up to 4), `logprobs` and `top_logprobs` (0 to 20).

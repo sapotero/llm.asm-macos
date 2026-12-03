@@ -12,7 +12,7 @@
         "flint": {
           "name": "Flint (asm)",
           "limit": {
-            "context": 32768,
+            "context": 131072,
             "output": 8192
           },
           "body": {
