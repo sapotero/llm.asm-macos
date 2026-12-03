@@ -2,16 +2,16 @@
 
 Mistakes that are easy to make when changing the Flint engine or server. Setup and architecture are in [README.md](README.md).
 
-To find a broken layer, run `build/forward_driver models/flint tests/fixtures 02`: it compares the residual stream after the embedding and after layers 0, 1, 2, 5 and 48 with `tests/fixtures/layers/`. The first mismatch names the block type: layer 0 is full attention with a dense MLP, 2 is sliding attention with MoE, 5 is full attention with MoE.
+To find a broken layer, run `build/forward_driver models/flint-v1.1 tests/fixtures 02`: it compares the residual stream after the embedding and after layers 0, 1, 2, 5 and 48 with `tests/fixtures/layers/`. The first mismatch names the block type: layer 0 is full attention with a dense MLP, 2 is sliding attention with MoE, 5 is full attention with MoE.
 
 ## Weights
 
 - In 4-bit data, element `2j` is the low nibble. The wrong order makes logits random from layer 0 on.
-- Dequantization is `w = q * scale + bias`; the bias multiplies the sum of the 64 inputs of its group.
+- Dequantization is `w = q * scale + bias`; the bias multiplies the sum of the 32 inputs of its group. The kernels have no group-64 path, so Flint 1.0 weights (groups of 64) are not supported.
 - Scales and biases are BF16 (shift left by 16 to get fp32), not IEEE half floats. The key/value cache is IEEE fp16.
 - Tensor lookup matches the name with its leading `"` and trailing `":{`, so `model.layers.1.` cannot match `model.layers.10.`. Layers 0 and 1 use `mlp.down_proj`; layers 2 to 48 use `mlp.switch_mlp.down_proj` and `mlp.shared_expert.down_proj`.
 - `data_offsets` count from the end of the header (`8 + N`) and exceed 32 bits; parse them with `strtoull`.
-- Expert `e` of `gate_proj` starts at `e * 512 * 1024` bytes, of `down_proj` at `e * 2048 * 256`; its scales and biases at `e * rows * groups * 2`. An error here breaks only the MoE layers.
+- Expert `e` of `gate_proj` starts at `e * 512 * 1024` bytes, of `down_proj` at `e * 2048 * 256`; its scales and biases at `e * rows * (inputs / 32) * 2`, 65536 bytes for both. An error here breaks only the MoE layers.
 
 ## Attention and routing
 
@@ -22,7 +22,7 @@ To find a broken layer, run `build/forward_driver models/flint tests/fixtures 02
 - The sliding window holds 513 keys including the current one. Both ring slots must be written; a bug here shows only after 513 tokens.
 - The router uses sigmoid, not softmax, and divides the 6 selected weights by their sum. The shared expert has no gate.
 - `lm_head` is its own matrix, not the embedding. There is no BOS token.
-- Fixtures match by cosine and argmax, not bit for bit; a greedy sequence can split where the top two logits are close.
+- Fixtures match by cosine and argmax, not bit for bit; a greedy sequence can split where the top two logits are close. They come from this engine's CPU path, so a pass shows that the output did not change, not that it is right.
 - A single int8 per activation group splits greedy output at the 2nd token, which is why the kernel uses two parts per input ([docs/experiments-cpu.md](docs/experiments-cpu.md)).
 
 ## Tokenizer

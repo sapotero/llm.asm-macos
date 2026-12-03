@@ -19,7 +19,7 @@ step() {
 
 forward() {
   make -s build/forward_driver || return 1
-  out=$(build/forward_driver models/flint tests/fixtures "$1")
+  out=$(build/forward_driver models/flint-v1.1 tests/fixtures "$1")
   echo "$out"
   case $out in *"forward ok"*) ;; *) return 1 ;; esac
 }
@@ -28,8 +28,8 @@ long() {
   make -s build/forward_driver build/logitcmp || return 1
   mid=$(tr ',' '\n' < tests/fixtures/gen/03.ids | sed '1d;$d')
   { echo 150003; printf '%s\n%s\n%s\n' "$mid" "$mid" "$mid" | head -n $(($1 - 2)); echo 150004; } | paste -sd, - >"$log/long.ids"
-  g=$(build/forward_driver --ids "$log/long.ids" --dump "$log/gpu.f32" models/flint tests/fixtures long 10 8192) || return 1
-  c=$(build/forward_driver --no-gpu --ids "$log/long.ids" --dump "$log/cpu.f32" models/flint tests/fixtures long 10 8192) || return 1
+  g=$(build/forward_driver --ids "$log/long.ids" --dump "$log/gpu.f32" models/flint-v1.1 tests/fixtures long 10 8192) || return 1
+  c=$(build/forward_driver --no-gpu --ids "$log/long.ids" --dump "$log/cpu.f32" models/flint-v1.1 tests/fixtures long 10 8192) || return 1
   cmp=$(build/logitcmp "$log/gpu.f32" "$log/cpu.f32") || return 1
   echo "$g"; echo "$c"; echo "$cmp"
   [ "$(echo "$g" | grep argmax)" = "$(echo "$c" | grep argmax)" ] && echo "$cmp" | awk -F'cosine=' '{ exit !($2 >= 0.999) }'

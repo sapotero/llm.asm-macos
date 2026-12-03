@@ -4,7 +4,7 @@ import { loadVocab, createMatcher } from './grammar.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const t0 = performance.now();
-const V = loadVocab(root + 'models/flint');
+const V = loadVocab(root + 'models/flint-v1.1');
 console.log(`loadVocab ${(performance.now() - t0).toFixed(0)} ms, ${V.nodes} trie nodes`);
 
 const EOT = 150001, USER = 150003, OBS = 150005, THO = 150006, THC = 150007, TCO = 150010, TCC = 150011, AKO = 150012, AKC = 150013, AVO = 150014, AVC = 150015;

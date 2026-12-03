@@ -7,7 +7,7 @@
 #define HEAD_BYTES 512
 #define KV_SLOT_SHIFT 8
 #define EXPERT_W_SHIFT 19
-#define EXPERT_S_SHIFT 15
+#define EXPERT_S_SHIFT 16
 #define PREP_SHIFT 15
 #define EXP_VEC_SHIFT 11
 #define EXP_OUT_SHIFT 13
@@ -780,9 +780,9 @@ embed_one:
     ldr     x0, [x9, #CTX_EMB_W]
     add     x0, x0, x8, lsl #11
     ldr     x1, [x9, #CTX_EMB_S]
-    add     x1, x1, x8, lsl #6
+    add     x1, x1, x8, lsl #7
     ldr     x2, [x9, #CTX_EMB_B]
-    add     x2, x2, x8, lsl #6
+    add     x2, x2, x8, lsl #7
     mov     x4, #DIM
     b       _embed_row8
 
