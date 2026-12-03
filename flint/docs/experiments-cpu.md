@@ -87,3 +87,12 @@ Token ids unchanged. Kept.
 - `POOL_SPIN_ITERS` 0x8000: 101.78 tok/s; 0x20000: 102.49 tok/s (+1.0%). Reverted.
 
 Profile of the same decode: gate+up 27.20%, qkv 16.61%, down 15.30%, o_proj 14.46%, lm_head 8.84%, attention 7.71%.
+
+## Group reduce in the rows kernel
+
+2026-12-03, Flint 1.1, median of five runs of 256 decode tokens after a 300-token prompt, baseline 101.98 tok/s (micro 23.6 GB/s at 2048 inputs). One `Lq_chunk` iteration (64 inputs, four rows) is 127 instructions, 32 of them `usdot`.
+
+- Integer group sums stored to a stack buffer, scales and biases applied in a pass after the loop: 91.93 tok/s (micro 17.7 GB/s). Reverted.
+- Reduce kept inline with the four rows in the lanes, 101 instructions per iteration: 101.64 tok/s (micro 23.8 GB/s). Reverted.
+
+Removing 26 of 127 instructions did not change the speed, so the scale and bias work does not limit this loop. `lib/tests/test_matmul4.c:173` compares the batch path with the rows path byte for byte, so the two paths must keep the same float order.
