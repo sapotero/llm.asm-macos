@@ -2,7 +2,7 @@
 
 Measured changes to the Metal path of the Flint engine. Current design: [../README.md](../README.md); CPU work: [experiments-cpu.md](experiments-cpu.md).
 
-Unless noted: Apple M4 Pro, 48 GB, High Power mode, 10 CPU threads. The GPU processes prompts only. On 2026-12-02 a 300-token prompt takes 502 ms (about 600 tok/s) and a 2000-token prompt runs at 900 tok/s (about 2.22 s).
+Unless noted: Apple M4 Pro, 48 GB, High Power mode, 10 CPU threads. The GPU processes prompts only. On 2026-12-03 (Flint 1.1) a 300-token prompt takes 481 ms (623.1 tok/s) and a 2000-token prompt 2284 ms (875.5 tok/s). Entries before [Flint 1.1](#flint-11) were measured on Flint 1.0, whose weights use groups of 64 inputs.
 
 ## Memory bandwidth
 
@@ -90,3 +90,7 @@ A request cancelled during decode keeps its caches (`Lcancel` in `src/serve.S`).
 ## Persistent polling kernel: forbidden
 
 A long-running kernel polling a job flag in shared memory never saw the CPU's later writes, ignored its stop signal, survived `kill -9` and held the GPU at 100% until a reboot. Every kernel loop now has a fixed bound; see [../RISKS.md](../RISKS.md).
+
+## Flint 1.1
+
+2026-12-03. Flint 1.1 weights carry one BF16 scale and bias per 32 inputs instead of 64. Kernels `mm`, `ms` and `mv` in `../lib/gpu.metal` follow group 32: `mm` keeps its 64-input steps and applies scale, bias and input sum to each 32-input half; there is no group-64 path. A 300-token prompt went from 502 ms (Flint 1.0, 2026-12-02) to 481 ms (623.1 tok/s), a 2000-token prompt from about 2.22 s (900 tok/s) to 2284 ms (875.5 tok/s), best of 3. Decode, on the CPU, went from about 113 to 101-104 tok/s. A 130000-token prompt at the default context of 131072: prefill 581.5 s (223.55 tok/s), decode 18.95 tok/s. The fixtures were regenerated from the CPU path ([experiments-cpu.md](experiments-cpu.md#flint-11)).

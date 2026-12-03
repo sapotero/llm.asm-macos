@@ -2,7 +2,7 @@
 
 Measured changes to the CPU path of the Flint engine. Current design: [../README.md](../README.md); GPU work: [experiments-gpu.md](experiments-gpu.md).
 
-Unless noted: Apple M4 Pro, 48 GB, High Power mode, 10 threads. "CPU prefill" means `--no-gpu`. On 2026-12-02 decode is 114.2-114.5 tok/s and CPU prefill 141.6 tok/s.
+Unless noted: Apple M4 Pro, 48 GB, High Power mode, 10 threads. "CPU prefill" means `--no-gpu`. On 2026-12-03 (Flint 1.1) decode is 103.8 tok/s after a 300-token prompt and CPU prefill 125.45 tok/s. Entries before [Flint 1.1](#flint-11) were measured on Flint 1.0, whose weights use groups of 64 inputs.
 
 ## Exact fp32 kernel
 
@@ -73,3 +73,7 @@ BPE merging in `../lib/tokenizer.S` keeps the symbols of a piece in a linked lis
 - 120 KB of English chat text: 12.0 to 6.7 ms.
 
 Token ids unchanged. Kept.
+
+## Flint 1.1
+
+2026-12-03. The engine moved to Flint 1.1 INT4 (`RecursiveSI/flint-v1.1-int4`): same architecture and tokenizer, but one BF16 scale and bias per 32 inputs instead of 64. The kernels in `../lib/matmul4.S` and the engine constants follow group 32; Flint 1.0 support and the group-64 path were removed. Decode went from about 113 tok/s (Flint 1.0, 2026-12-02) to 101-104 tok/s; on 2026-12-03 `scripts/bench.sh` gives 103.8 tok/s after a 300-token prompt and 98.3 after 2000 (best of 3). CPU prefill on 300 tokens: 2391 ms, 125.45 tok/s. The fixtures under `../tests/fixtures/gen` and `../tests/fixtures/layers` were regenerated from this engine's CPU path; they are now a regression guard, no longer an fp32 MLX reference.

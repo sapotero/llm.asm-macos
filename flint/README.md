@@ -27,10 +27,10 @@ The config defines a provider `asm` with `baseURL` `http://127.0.0.1:11600/v1` (
 ## Requirements and model download
 
 - Apple Silicon with FEAT_DotProd, FEAT_FP16 and FEAT_I8MM, the Command Line Tools (`clang`, `make`), `curl`, `shasum`, `node` 20 or later.
-- 32 GB of memory or more: the weights alone are 22.6 GB. The first run after a reboot is slow while they are paged in.
-- High Power mode. `prepare.sh` warns otherwise; Low Power mode decodes at about 40 tok/s (CPU only, measured 2026-12-01).
+- 32 GB of memory or more: the weights alone are 25.05 GB. The first run after a reboot is slow while they are paged in.
+- High Power mode. `prepare.sh` warns otherwise; Low Power mode decodes more slowly ([docs/experiments-cpu.md](docs/experiments-cpu.md#power-mode-and-thread-count)).
 
-The model is `RecursiveSI/flint-int4` at revision `3b93f9053b530488405ae9fca51d4900d6ce21f0`, kept in `models/flint/` outside version control. `scripts/download.sh` fetches it with `curl -L -C -`, so an interrupted download resumes, checks every file against its sha256, and skips files that are already correct. `make tok` turns `tokenizer.json` into `models/flint/tokenizer.bin`, the index the tokenizer maps at startup.
+The model is Flint 1.1, `RecursiveSI/flint-v1.1-int4` at revision `9f9dcd02462e03e17d9a6c6ecee4885fde852697` (five shards), kept in `models/flint-v1.1/` outside version control. `scripts/download.sh` fetches it with `curl -L -C -`, so an interrupted download resumes, checks every file against its sha256, and skips files that are already correct. `make tok` turns `tokenizer.json` into `models/flint-v1.1/tokenizer.bin`, the index the tokenizer maps at startup.
 
 ## Running the engine directly
 
@@ -39,11 +39,11 @@ make tok && make
 PROMPT='Explain RoPE in two sentences.' N=128 scripts/run.sh --temp 0
 ```
 
-`scripts/run.sh` builds, then runs `build/asm-llm -m "${MODEL:-models/flint}" -p "${PROMPT:-Hello!}" -n "${N:-256}"`, adds `-t "$T"` when `T` is set, and passes further arguments on. The answer goes to stdout, the `[asm-llm] prefill: ...` and `[asm-llm] decode : ...` timing lines to stderr. Generation stops at a stop token (ids 150001, 150003, 150005, 150018), at `-n`, or at the end of the context.
+`scripts/run.sh` builds, then runs `build/asm-llm -m "${MODEL:-models/flint-v1.1}" -p "${PROMPT:-Hello!}" -n "${N:-256}"`, adds `-t "$T"` when `T` is set, and passes further arguments on. The answer goes to stdout, the `[asm-llm] prefill: ...` and `[asm-llm] decode : ...` timing lines to stderr. Generation stops at a stop token (ids 150001, 150003, 150005, 150018), at `-n`, or at the end of the context.
 
 Flags, from the usage text in `src/main.S`:
 
-- `-m <dir>` model directory, default `models/flint`
+- `-m <dir>` model directory, default `models/flint-v1.1`
 - `-p <prompt>` prompt text, default `Hello!`
 - `-n <count>` maximum generated tokens, default 256
 - `-t <threads>` at most 64; default the number of P-cores
@@ -63,7 +63,7 @@ Flags, from the usage text in `src/main.S`:
 
 ## Server and API
 
-`scripts/serve.sh` (or `make serve`) builds and runs `node server/server.mjs`. The server uses only the Node standard library, listens on `127.0.0.1`, and runs one engine child, `ENGINE` (default `build/asm-llm`) with `MODEL` (default `models/flint`). `CTX` sets the context size in tokens (default 131072, at most 262144). Requests are served one at a time.
+`scripts/serve.sh` (or `make serve`) builds and runs `node server/server.mjs`. The server uses only the Node standard library, listens on `127.0.0.1`, and runs one engine child, `ENGINE` (default `build/asm-llm`) with `MODEL` (default `models/flint-v1.1`). `CTX` sets the context size in tokens (default 131072, at most 262144). Requests are served one at a time.
 
 - `GET /v1/models` lists one model, `flint`.
 - `POST /v1/chat/completions` accepts `messages`, `tools`, `tool_choice` (`auto`, `none`, `required` or a named function), `response_format` (`text`, `json_object`, `json_schema`), `stream` with `stream_options.include_usage`, `max_tokens` or `max_completion_tokens` (default 4096), `n` (1 to 128), `temperature`, `top_p`, `top_k`, `seed`, `presence_penalty`, `frequency_penalty`, `stop` (a string or up to 4), `logprobs` and `top_logprobs` (0 to 20).
@@ -88,7 +88,7 @@ The server drives `build/asm-llm --serve-stdio` through a line protocol (`src/se
 
 ### The model
 
-Flint has 49 layers, hidden size 2048 and a vocabulary of 150144 (constants in `src/defs.h`, taken from `models/flint/config.json`). Attention uses 32 query heads over 4 key/value heads of size 128, with RMSNorm on each q and k head and a learned softmax sink per head. Fourteen layers attend over the full context without RoPE; the other 35 use a 513-position sliding window with RoPE. Layers 0 and 1 have a dense MLP; layers 2 to 48 send each token to 6 of 256 experts chosen by a sigmoid router, plus a shared expert. Weights use MLX affine quantization in groups of 64 with BF16 scales and biases: 4-bit for projections, experts and `lm_head`, 8-bit for the embedding.
+Flint has 49 layers, hidden size 2048 and a vocabulary of 150144 (constants in `src/defs.h`, taken from `models/flint-v1.1/config.json`). Attention uses 32 query heads over 4 key/value heads of size 128, with RMSNorm on each q and k head and a learned softmax sink per head. Fourteen layers attend over the full context without RoPE; the other 35 use a 513-position sliding window with RoPE. Layers 0 and 1 have a dense MLP; layers 2 to 48 send each token to 6 of 256 experts chosen by a sigmoid router, plus a shared expert. Weights use MLX affine quantization in groups of 32 inputs with BF16 scales and biases: 4-bit for projections, experts and `lm_head`, 8-bit for the embedding.
 
 ### CPU path
 
@@ -114,25 +114,49 @@ The GPU clocks down after about 2 s idle. With `--serve-stdio` and the GPU enabl
 
 ## Checks
 
-`make check` (`scripts/check.sh`) runs 15 steps and prints `ok` or `FAIL` for each: the 24 kernel tests in `../lib/tests/` against C references (`make test`), loading every tensor (`make loadtest`), the tokenizer and pre-tokenizer against fixtures (`make toktest`, `make pretoktest`), the grammar and server tests in `server/`, the engine protocol (`make servetest`), each Metal kernel against the CPU kernels (`make gputest`), the forward pass on fixtures 01 and 02, four long prompts of 1024, 2050, 4096 and 5000 tokens run on the GPU path and on the CPU-only path (`long-1024` to `long-5000`; both must give the same top token and a logit cosine of at least 0.999), and `tests/e2e_test.mjs` against a live server. `build/forward_driver models/flint tests/fixtures 02` prints the error per layer against `tests/fixtures/layers/`.
+`make check` (`scripts/check.sh`) runs 15 steps and prints `ok` or `FAIL` for each: the 24 kernel tests in `../lib/tests/` against C references (`make test`), loading every tensor (`make loadtest`), the tokenizer and pre-tokenizer against fixtures (`make toktest`, `make pretoktest`), the grammar and server tests in `server/`, the engine protocol (`make servetest`), each Metal kernel against the CPU kernels (`make gputest`), the forward pass on fixtures 01 and 02, four long prompts of 1024, 2050, 4096 and 5000 tokens run on the GPU path and on the CPU-only path (`long-1024` to `long-5000`; both must give the same top token and a logit cosine of at least 0.999), and `tests/e2e_test.mjs` against a live server. `build/forward_driver models/flint-v1.1 tests/fixtures 02` prints the error per layer against `tests/fixtures/layers/`.
+
+The fixtures in `tests/fixtures/gen/` and `tests/fixtures/layers/` are written by this engine's CPU path: they guard against regressions and are not an independent reference. To regenerate them, from `flint/`, one prompt at a time, for `N` in 01, 02 and 03:
+
+```sh
+build/forward_driver --no-gpu --write-layers --dump tests/fixtures/gen/$N.logits models/flint-v1.1 tests/fixtures $N
+build/asm-llm --no-gpu --tokens "$(cat tests/fixtures/gen/$N.ids)" -c 4096 --temp 0 -n 64 --print-tokens >tests/fixtures/gen/$N.greedy.txt 2>tests/fixtures/gen/$N.greedy
+sed -i '' -n 's/^GEN_TOKENS://p' tests/fixtures/gen/$N.greedy
+```
 
 `SKIP_REC=1 make bench` measures the engine on the 300- and 2000-token fixtures and the server on chat and tool-call requests.
 
 ## Numbers
 
-Apple M4 Pro, 48 GB, High Power mode, 10 threads, measured 2026-12-02:
+Apple M4 Pro, 48 GB, High Power mode, 10 threads, Flint 1.1 INT4, `rec` 0.1.3, measured 2026-12-03.
 
-- decode about 114 tok/s;
-- prompt processing on the GPU about 600 tok/s for a 300-token prompt and about 900 tok/s for a 2000-token prompt, which takes about 2.2 s;
-- prompt processing on the CPU alone (`--no-gpu`) 142 tok/s;
-- first token over HTTP after about 0.66-0.70 s for a chat request of about 365 tokens, and about 0.56-0.62 s for a small tool-call request.
+`scripts/bench.sh`, engine (`-t` threads, `-n` generated tokens):
+
+- 300-token prompt, `-t 1 -n 32`: prefill 300 tok 603 ms 497.3 tok/s, decode 32 tok 16.3 tok/s, peak rss 23.46 GiB, footprint 0.28 GiB
+- 300-token prompt, `-t 4 -n 128`: prefill 300 tok 486 ms 617.7 tok/s, decode 128 tok 59.0 tok/s, peak rss 23.48 GiB, footprint 0.28 GiB
+- 300-token prompt, `-t 10 -n 128`, best of 3: prefill 300 tok 481 ms 623.1 tok/s, decode 128 tok 103.8 tok/s, peak rss 23.48 GiB, footprint 0.29 GiB
+- 2000-token prompt, `-t 4 -n 128`: prefill 2000 tok 2341 ms 854.2 tok/s, decode 128 tok 54.4 tok/s, peak rss 23.80 GiB, footprint 0.61 GiB
+- 2000-token prompt, `-t 10 -n 128`, best of 3: prefill 2000 tok 2284 ms 875.5 tok/s, decode 128 tok 98.3 tok/s, peak rss 23.80 GiB, footprint 0.61 GiB
+
+`scripts/bench.sh`, server against `rec serve` (ours vs rec):
+
+- 300-token chat: ttft 557 ms vs 808 ms, decode 102.9 vs 131.2 tok/s, total 1791 ms vs 1776 ms, prompt 306 vs 306 tok, gen 128 vs 128 tok
+- 2000-token chat: ttft 2330 ms vs 2612 ms, decode 98.1 vs 124.0 tok/s, total 3625 ms vs 3637 ms, prompt 2005 vs 2005 tok, gen 128 vs 128 tok
+- tool call: ttft 444 ms vs 633 ms, decode 105.5 vs 138.8 tok/s, total 966 ms vs 1036 ms, prompt 226 vs 226 tok, gen 56 vs 57 tok
+- memory after the 2000-token chat: our server tree rss 24.03 GiB, footprint 0.81 GiB (peak 0.81 GiB); rec tree rss 0.63 GiB, footprint 25.94 GiB (peak 28.57 GiB)
+
+CPU only (`--no-gpu`), 300-token prompt: prefill 2391 ms (125.45 tok/s), decode 102.89 tok/s.
+
+Long context, one prompt of 129807 tokens through the HTTP server, 32 generated tokens, temperature 0: first token after 589.462 s (rec 480.473 s). The same request repeated, with 129807 tokens cached on both: first token after 0.166 s and 32 tokens in 1.58 s, about 20 tok/s (rec 0.378 s and 0.68 s, about 47 tok/s). The engine run directly with 130000 prompt tokens at the default context: prefill 581.5 s (223.55 tok/s), decode 18.95 tok/s, maximum resident set size 29.2 GB.
+
+Agreement with rec at temperature 0: identical text over 48 tokens on the 300-token prompt and over 32 tokens on the 129807-token prompt; on the 2000-token prompt the texts diverge at character 93 (cause not investigated).
 
 ## Limits
 
-- A cancel during a GPU prompt block takes effect at the next layer (26 ms measured on an 1828-token prompt).
-- On long prompts the GPU path and the CPU-only path give slightly different logits (1 - cosine up to 1.9e-5 at 5000 tokens, same top token): two experts with nearly equal router scores can swap places 6 and 7 ([docs/experiments-gpu.md](docs/experiments-gpu.md#long-prompts-gpu-against-cpu)).
-- The GPU path runs at context sizes up to 262144; output quality at 65536 and above is unchecked.
-- The GPU path is untested in Low Power mode; output quality was checked on three reference prompts and one tool-call fixture.
+- A cancel during a GPU prompt block takes effect at the next layer.
+- On long prompts the GPU path and the CPU-only path give slightly different logits with the same top token: two experts with nearly equal router scores can swap places 6 and 7 ([docs/experiments-gpu.md](docs/experiments-gpu.md#long-prompts-gpu-against-cpu)).
+- The GPU path runs at context sizes up to 262144; output above 65536 tokens was compared with rec on one 129807-token prompt only (see [Numbers](#numbers)).
+- The GPU path is untested in Low Power mode; output was compared with rec on three prompts only (see [Numbers](#numbers)).
 
 ## Open work
 
@@ -170,7 +194,7 @@ From `libasmllm.a` it gets:
 
 ## Links
 
-- Model: https://huggingface.co/RecursiveSI/flint-int4 ([config at the pinned revision](https://huggingface.co/RecursiveSI/flint-int4/blob/3b93f9053b530488405ae9fca51d4900d6ce21f0/config.json))
+- Model: https://huggingface.co/RecursiveSI/flint-v1.1-int4 ([config at the pinned revision](https://huggingface.co/RecursiveSI/flint-v1.1-int4/blob/9f9dcd02462e03e17d9a6c6ecee4885fde852697/config.json))
 - Announcement: https://recursive.com/updates/introducing-recursive-flint
-- rec, the vendor runtime: https://github.com/recursive-oss/rec. If it is installed, `scripts/download.sh --from-rec` clones its copy of the weights instead of downloading them.
+- rec, the vendor runtime: https://github.com/recursive-oss/rec
 - opencode: https://opencode.ai

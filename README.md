@@ -21,11 +21,12 @@ Apple M4 Pro, 48 GB, High Power mode.
 
 Qwen3-0.6B, 2026-11-30: decode 308.71 tok/s on 10 threads (256 new tokens); prompt processing 1786.08 tok/s for a 238-token prompt on 14 threads.
 
-Flint, 10 threads, 2026-12-02:
+Flint 1.1 INT4, 10 threads, against `rec` 0.1.3, 2026-12-03 (`scripts/bench.sh`; all lines in [flint/README.md](flint/README.md#numbers)):
 
-- decode about 114 tok/s;
-- prompt processing on the GPU about 600 tok/s for a 300-token prompt and about 900 tok/s for a 2000-token prompt, which takes about 2.2 s; 142 tok/s on the CPU alone;
-- first token over HTTP after about 0.66-0.70 s for a chat request of about 365 tokens, and after about 0.56-0.62 s for a small tool-call request.
+- 300-token prompt, best of 3: prefill 300 tok 481 ms 623.1 tok/s, decode 128 tok 103.8 tok/s;
+- 2000-token prompt, best of 3: prefill 2000 tok 2284 ms 875.5 tok/s, decode 128 tok 98.3 tok/s;
+- CPU only (`--no-gpu`), 300-token prompt: prefill 2391 ms (125.45 tok/s), decode 102.89 tok/s;
+- over HTTP, ours vs rec: 300-token chat ttft 557 ms vs 808 ms, decode 102.9 vs 131.2 tok/s; tool call ttft 444 ms vs 633 ms, decode 105.5 vs 138.8 tok/s.
 
 ## Experiments
 
@@ -45,7 +46,7 @@ scripts/prepare.sh --download && make && scripts/run.sh
 
 `make serve` then puts Qwen3 behind an OpenAI-compatible API on `http://127.0.0.1:11500/v1` ([docs/qwen3.md](docs/qwen3.md#server)).
 
-Flint needs 32 GB of memory and Node 20 or later; the first run downloads 22.6 GB of weights, then serves on `http://127.0.0.1:11600/v1`:
+Flint needs 32 GB of memory and Node 20 or later; the first run downloads 25.05 GB of weights (Flint 1.1), then serves on `http://127.0.0.1:11600/v1`:
 
 ```sh
 cd flint && scripts/prepare.sh --serve
@@ -54,7 +55,7 @@ cd flint && scripts/prepare.sh --serve
 ## Links
 
 - llm.asm, the project this one started from: https://github.com/alesha-pro/llm.asm
-- Flint model: https://huggingface.co/RecursiveSI/flint-int4
+- Flint model: https://huggingface.co/RecursiveSI/flint-v1.1-int4
 - Flint announcement: https://recursive.com/updates/introducing-recursive-flint
 - rec, the Flint vendor runtime: https://github.com/recursive-oss/rec
 - opencode: https://opencode.ai
