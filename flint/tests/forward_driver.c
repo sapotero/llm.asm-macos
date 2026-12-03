@@ -18,6 +18,7 @@ extern long g_gpu_prof[16];
 #define GP_SPLIT 14
 
 static float taps[N_LAYERS + 2][DIM];
+static int write_layers;
 
 static void capture(long stage, const float *x)
 {
@@ -43,6 +44,12 @@ static void compare_layer(const char *fix, const char *nn, const char *name, lon
 {
     char path[1024];
     snprintf(path, sizeof path, "%s/layers/%s-%s.x", fix, nn, name);
+    if (write_layers) {
+        FILE *o = fopen(path, "r+b");
+        if (o && (fwrite(taps[stage + 1], sizeof(float), DIM, o) != DIM || fclose(o)))
+            fprintf(stderr, "error: %s\n", path);
+        return;
+    }
     float *ref = read_file(path, DIM);
     if (!ref)
         return;
@@ -72,6 +79,8 @@ int main(int argc, char **argv)
     while (argc > 1 && !strncmp(argv[1], "--", 2)) {
         if (!strcmp(argv[1], "--no-gpu"))
             gpu = 0;
+        else if (!strcmp(argv[1], "--write-layers"))
+            write_layers = 1;
         else if (argc > 2 && !strcmp(argv[1], "--ids"))
             ids_path = argv[2], argv++, argc--;
         else if (argc > 2 && !strcmp(argv[1], "--dump"))
@@ -81,7 +90,7 @@ int main(int argc, char **argv)
         argv++, argc--;
     }
     if (argc < 4) {
-        fprintf(stderr, "usage: %s [--no-gpu] [--ids <file>] [--dump <file>] <model dir> <fixtures dir> <NN> [threads] [ctx]\n", argv[0]);
+        fprintf(stderr, "usage: %s [--no-gpu] [--write-layers] [--ids <file>] [--dump <file>] <model dir> <fixtures dir> <NN> [threads] [ctx]\n", argv[0]);
         return 2;
     }
     const char *fix = argv[2], *nn = argv[3];

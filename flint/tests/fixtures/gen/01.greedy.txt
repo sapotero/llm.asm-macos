@@ -1,4 +1,1 @@
-<think>1.  The user asks for the capital of France.
-2.  The user specifically requests the answer in one word.
-3.  The capital of France is Paris.
-4.  One word: Paris.</think>Paris<|user|>
+<think>User asks: "What is the capital of France? Answer in one word." So answer should be "Paris". One word. Provide just "Paris".</think>Paris
