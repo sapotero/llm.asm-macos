@@ -11,11 +11,11 @@ struct P {
 
 static inline float bf(ushort h) { return as_type<float>(uint(h) << 16); }
 
-template <bool F, uint NI, typename T>
+template <bool F, uint NI, uint K = 64, typename T>
 static inline void tile(thread simdgroup_float8x8 (&pm)[NI][4], threadgroup const float *xt, threadgroup const T *wt, uint ni) {
     for (uint i = 0; i < NI; i++)
         for (uint j = 0; j < 4; j++) pm[i][j] = make_filled_simdgroup_matrix<float, 8, 8>(0.0f);
-    for (uint k = 0; k < 64; k += 8) {
+    for (uint k = 0; k < K; k += 8) {
         simdgroup_float8x8 mx[NI]; simdgroup_matrix<T, 8, 8> mw[4];
         for (uint j = 0; j < 4; j++) simdgroup_load(mw[j], wt + j * 8 * LD + k, LD, ulong2(0, 0), true);
         for (uint i = 0; i < NI; i++)
@@ -33,13 +33,13 @@ kernel void mm(device const uint4 *W [[buffer(0)]], device const ushort *S [[buf
     constexpr uint NI = BN / 16, XQ = 128 / BN, XV = 16 / XQ;
     threadgroup half wt[BM * LD];
     threadgroup float xt[BN * LD];
-    threadgroup float2 sb[BM];
-    threadgroup float cs[BN];
+    threadgroup float2 sb[2 * BM];
+    threadgroup float cs[2 * BN];
     uint G = p.in_dim / 64, r0 = tg.x * BM, n0 = tg.y * BN;
     uint wr = t / 2, wh = t % 2, xi = t / XQ, xq = t % XQ;
     ulong row = min(r0 + wr, p.rows - 1);
     device const uint4 *wp = W + row * (p.in_dim / 32) + wh;
-    device const ushort *s = S + row * G, *b = B + row * G;
+    device const ushort *s = S + row * (G * 2) + wh, *b = B + row * (G * 2) + wh;
     bool xv = n0 + xi < p.nb;
     device const float4 *xp = (device const float4 *)(X + ulong(min(n0 + xi, p.nb - 1)) * p.xs) + xq * XV;
     threadgroup half4 *wd = (threadgroup half4 *)(wt + wr * LD + wh * 32);
@@ -57,27 +57,29 @@ kernel void mm(device const uint4 *W [[buffer(0)]], device const ushort *S [[buf
             wd[k * 2] = half4(ushort4(u, u >> 4, u >> 8, u >> 12) & 15) - 8;
             wd[k * 2 + 1] = half4(ushort4(u >> 16, u >> 20, u >> 24, u >> 28) & 15) - 8;
         }
-        float sc = bf(s[g]);
-        if (wh == 0) sb[wr] = float2(sc, bf(b[g]) + 8 * sc);
+        float sc = bf(s[g * 2]);
+        sb[wh * BM + wr] = float2(sc, bf(b[g * 2]) + 8 * sc);
         float sum = 0;
         for (uint k = 0; k < XV; k++) {
             float4 x = xv ? xp[g * 16 + k] : float4(0);
             xd[k] = x;
             sum += dot(x, float4(1));
         }
-        for (uint d = 1; d < XQ; d *= 2) sum += simd_shuffle_xor(sum, d);
-        if (xq == 0) cs[xi] = sum;
+        for (uint d = 1; d < XQ / 2; d *= 2) sum += simd_shuffle_xor(sum, d);
+        if (xq % (XQ / 2) == 0) cs[xq / (XQ / 2) * BN + xi] = sum;
         threadgroup_barrier(mem_flags::mem_threadgroup);
-        simdgroup_float8x8 pm[NI][4];
-        if (ni == NI)
-            tile<true, NI>(pm, xt + sn * LD, wt + sr * LD, ni);
-        else
-            tile<false, NI>(pm, xt + sn * LD, wt + sr * LD, ni);
-        for (uint i = 0; i < NI; i++) {
-            float c = cs[sn + i * 8 + fm];
-            for (uint j = 0; j < 4; j++) {
-                float2 s0 = sb[sr + j * 8 + fn], s1 = sb[sr + j * 8 + fn + 1];
-                acc[i][j] += reinterpret_cast<thread float2 &>(pm[i][j].thread_elements()) * float2(s0.x, s1.x) + c * float2(s0.y, s1.y);
+        for (uint h = 0; h < 2; h++) {
+            simdgroup_float8x8 pm[NI][4];
+            if (ni == NI)
+                tile<true, NI, 32>(pm, xt + sn * LD + h * 32, wt + sr * LD + h * 32, ni);
+            else
+                tile<false, NI, 32>(pm, xt + sn * LD + h * 32, wt + sr * LD + h * 32, ni);
+            for (uint i = 0; i < NI; i++) {
+                float c = cs[h * BN + sn + i * 8 + fm];
+                for (uint j = 0; j < 4; j++) {
+                    float2 s0 = sb[h * BM + sr + j * 8 + fn], s1 = sb[h * BM + sr + j * 8 + fn + 1];
+                    acc[i][j] += reinterpret_cast<thread float2 &>(pm[i][j].thread_elements()) * float2(s0.x, s1.x) + c * float2(s0.y, s1.y);
+                }
             }
         }
         threadgroup_barrier(mem_flags::mem_threadgroup);
@@ -133,7 +135,7 @@ kernel void mv(device const uint *W [[buffer(0)]], device const ushort *S [[buff
                uint lane [[thread_index_in_simdgroup]]) {
     uint r = tg * 8 + sg;
     if (r >= p.rows) return;
-    uint G = p.in_dim / 64;
+    uint G = p.in_dim / 32;
     device const uint *w = W + ulong(r) * (p.in_dim / 8);
     device const ushort *s = S + ulong(r) * G, *b = B + ulong(r) * G;
     for (uint n = 0; n < p.nb; n++) {
@@ -141,9 +143,9 @@ kernel void mv(device const uint *W [[buffer(0)]], device const ushort *S [[buff
         float acc = 0;
         for (uint g = lane; g < G; g += 32) {
             float qx = 0, xs = 0;
-            for (uint k = 0; k < 8; k++) {
-                uint v = w[g * 8 + k];
-                float4 x0 = x[g * 16 + k * 2], x1 = x[g * 16 + k * 2 + 1];
+            for (uint k = 0; k < 4; k++) {
+                uint v = w[g * 4 + k];
+                float4 x0 = x[g * 8 + k * 2], x1 = x[g * 8 + k * 2 + 1];
                 qx += dot(float4(v & 15, (v >> 4) & 15, (v >> 8) & 15, (v >> 12) & 15), x0);
                 qx += dot(float4((v >> 16) & 15, (v >> 20) & 15, (v >> 24) & 15, v >> 28), x1);
                 xs += dot(x0 + x1, float4(1));
@@ -163,7 +165,7 @@ kernel void ms(device const uint2 *W [[buffer(0)]], device const ushort *S [[buf
     uint G = min(p.in_dim, 8192u) / 64, nc = min((p.nb + 7) / 8, 4u), r = (tg * 4 + sg) * 8 + fm;
     ulong rc = min(r, p.rows - 1);
     device const uint2 *w = W + rc * (G * 4) + fn / 2;
-    device const ushort *s = S + rc * G, *b = B + rc * G;
+    device const ushort *s = S + rc * (G * 2) + fn / 4, *b = B + rc * (G * 2) + fn / 4;
     device const float4 *x[4][2];
     simdgroup_float8x8 acc[4];
     for (uint c = 0; c < 4; c++) {
@@ -172,7 +174,7 @@ kernel void ms(device const uint2 *W [[buffer(0)]], device const ushort *S [[buf
     }
     for (uint g = 0; g < G; g++) {
         uint2 wv = w[g * 4];
-        float sc = bf(s[g]), bi = bf(b[g]);
+        float sc = bf(s[g * 2]), bi = bf(b[g * 2]);
         for (uint c = 0; c < 4; c++)
             if (c < nc) {
                 float4 xv[2][2] = {{x[c][0][g * 16], x[c][0][g * 16 + 1]}, {x[c][1][g * 16], x[c][1][g * 16 + 1]}};
