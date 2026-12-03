@@ -63,7 +63,7 @@ Flags, from the usage text in `src/main.S`:
 
 ## Server and API
 
-`scripts/serve.sh` (or `make serve`) builds and runs `node server/server.mjs`. The server uses only the Node standard library, listens on `127.0.0.1`, and runs one engine child, `ENGINE` (default `build/asm-llm`) with `MODEL` (default `models/flint`). Requests are served one at a time.
+`scripts/serve.sh` (or `make serve`) builds and runs `node server/server.mjs`. The server uses only the Node standard library, listens on `127.0.0.1`, and runs one engine child, `ENGINE` (default `build/asm-llm`) with `MODEL` (default `models/flint`). `CTX` sets the context size in tokens (default 32768, at most 262144). Requests are served one at a time.
 
 - `GET /v1/models` lists one model, `flint`.
 - `POST /v1/chat/completions` accepts `messages`, `tools`, `tool_choice` (`auto`, `none`, `required` or a named function), `response_format` (`text`, `json_object`, `json_schema`), `stream` with `stream_options.include_usage`, `max_tokens` or `max_completion_tokens` (default 4096), `n` (1 to 128), `temperature`, `top_p`, `top_k`, `seed`, `presence_penalty`, `frequency_penalty`, `stop` (a string or up to 4), `logprobs` and `top_logprobs` (0 to 20).

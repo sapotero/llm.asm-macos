@@ -102,7 +102,7 @@ function parser(chat, tools, stops, onStop) {
   return P
 }
 
-const engineArgs = ['--serve-stdio', '-m', modelDir]
+const engineArgs = ['--serve-stdio', '-m', modelDir, ...(process.env.CTX ? ['-c', process.env.CTX] : [])]
 const engine = enginePath.endsWith('.mjs')
   ? spawn(process.execPath, [enginePath, ...engineArgs], { cwd: root, stdio: ['pipe', 'pipe', 'inherit'] })
   : spawn(enginePath, engineArgs, { cwd: root, stdio: ['pipe', 'pipe', 'inherit'] })
