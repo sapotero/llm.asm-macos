@@ -13,6 +13,13 @@ debug:
 build/asm-llm: $(ENGINE_OBJS)
 	$(CC) -arch arm64 $(LDFLAGS) -o $@ $(ENGINE_OBJS)
 
+.PHONY: serve servertest
+serve: build/asm-llm
+	node server/server.mjs
+
+servertest:
+	node server/server-test.mjs
+
 .PHONY: bwprobe bench clean
 
 bench:

@@ -43,6 +43,8 @@ Both need an Apple Silicon Mac with the Command Line Tools. Qwen3, from the repo
 scripts/prepare.sh --download && make && scripts/run.sh
 ```
 
+`make serve` then puts Qwen3 behind an OpenAI-compatible API on `http://127.0.0.1:11500/v1` ([docs/qwen3.md](docs/qwen3.md#server)).
+
 Flint needs 32 GB of memory and Node 20 or later; the first run downloads 22.6 GB of weights, then serves on `http://127.0.0.1:11600/v1`:
 
 ```sh

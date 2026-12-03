@@ -75,6 +75,17 @@ Each line on stdin is one user turn; surrounding blanks are trimmed and empty li
 
 When the history plus the new turn plus 64 tokens of room reach `-c`, the engine prints `[chat] context full, resetting KV-cache` and answers with an empty history. A single turn longer than the context is skipped with an error. Waiting for input costs no CPU.
 
+## Server
+
+`make serve` (`node server/server.mjs`, Node 20 or later, standard library only) puts an OpenAI-compatible API on `http://127.0.0.1:11500/v1`: `GET /v1/models`, `POST /v1/chat/completions` and `POST /v1/completions`, with or without `stream`. It accepts `max_tokens` (or `max_completion_tokens`), `temperature`, `top_p`, `seed` and `stream_options.include_usage`; a `reasoning_effort` other than `none` turns on `--think`. `PORT`, `MODEL`, `ENGINE`, `CTX` (default 4096) and `T` (threads, default the engine's) change the defaults.
+
+Each request runs one `build/asm-llm -p` process, one request at a time; the weights are mmap'd, so after the first request the start costs milliseconds. `-p` takes a single user turn and `--raw` does not turn `<|im_start|>` back into a special token, so the messages before the last user message are folded into that turn as plain text (`Instructions:`, `User:`, `Assistant:`), and no KV cache is kept between requests. `make servertest` runs `server/server-test.mjs` against a fake engine.
+
+```sh
+curl -s localhost:11500/v1/chat/completions -H 'content-type: application/json' \
+  -d '{"messages":[{"role":"user","content":"Explain a CPU cache in one sentence."}]}'
+```
+
 ## How it works
 
 ### Forward pass
