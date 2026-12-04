@@ -53,7 +53,9 @@ In order. Results of finished jobs are in `docs/experiments-cpu.md` and `docs/ex
 
 - Add `_gpu_barrier` to `../lib/gpu.S`: `memoryBarrierWithScope:` on the existing concurrent encoder. No shader change.
 - Rerun `build/gpu_driver models/flint-v1.1 decode` with a barrier at each of the 242 dependent stages.
-- Continue with the stages in "GPU decode" below only if the ordered token is at most 8.8 ms. Otherwise GPU decode in bounded form is closed.
+- Stop rule: if the ordered token is above 8.8 ms, GPU decode in bounded form is closed.
+- Later stages, each with its own stop rule: a faster `mv` for 0.6 to 5 MB products (all matmuls of a token at most 7.3 ms); norms, rope, cache store, one-token attention, top-6 and SiLU as separate bounded kernels (full token at most 8.0 ms, same argmax as the CPU); argmax and embedding on the GPU with several tokens per command buffer (tokens identical to the CPU).
+- A resident kernel with barriers between phases, as in `rec` `kernels/megakernel.py:137-159`, is not started without the owner.
 
 ### 3. Attention kernel without the half-to-single conversion
 
