@@ -36,7 +36,7 @@
 #define B_WANT 104
 #define MM_FRAME 80
 #define ATTN_GROUP_SHIFT 12
-#define ATTN_BLOCKS 10
+#define ATTN_BLOCKS 40
 #define ATTN_BLOCK_SHIFT 6
 
 #define GB_X 0
