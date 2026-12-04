@@ -109,3 +109,10 @@ Removing 26 of 127 instructions did not change the speed, so the scale and bias 
 - H0, time lost per pool call against the lm_head rate (217 GB/s): wake-up 0.2 to 0.5 us, imbalance 1.3 to 2.7 us, unexplained 1.9 to 5.5 us. One thread runs at 29.1 GB/s in cache and 27.7 to 28.8 GB/s streaming, for every matrix shape of the decode path, so cache misses, first touch and uneven row ranges do not explain it.
 
 Decode reads 1606 MB of weights, scales and biases per token: 165 GB/s at 103 tok/s. lm_head streams at 226 GB/s with 10 threads, 198 with 8, 221 with 14; decode is 96.63, 103.06 and 88.18 tok/s with 8, 10 and 14 threads.
+
+## Pool range claiming and attention split
+
+2026-12-03, Flint 1.1, base and variant alternated in one run, medians.
+
+- Thread pool, one slot word holding front and end, the owner claims from the front and thieves from the back (`pool_run_chunks`), 256 decode tokens after a 300-token prompt: owner halves and thief quarters 101.23 to 106.01 tok/s in one set and 106.41 to 105.07 in the next; owner quarters 105.29 to 105.65; owner and thief halves 105.35 to 104.34. Token ids identical at 1, 2, 4, 10 and 14 threads. Reverted.
+- `ATTN_BLOCKS` in `src/model.S`, 64 decode tokens after a 16000-token prompt, median of three: 20 blocks 68.06 to 67.13 tok/s; 40 blocks 67.55 to 71.45 (+5.8%); 80 blocks 68.22 to 71.25. With 40 blocks attention goes from 5.925 to 5.261 ms per token and its join wait from 61.51 to 17.90 ms per 63 tokens. Token ids identical on the 300-token and 16000-token prompts; on the 2000-token prompt the first 178 generated tokens match and the rest differ, because more blocks change the order of the partial sums above 640 keys. Reverted under the identical-token rule.

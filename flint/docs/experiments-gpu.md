@@ -94,3 +94,11 @@ A long-running kernel polling a job flag in shared memory never saw the CPU's la
 ## Flint 1.1
 
 2026-12-03. Flint 1.1 weights carry one BF16 scale and bias per 32 inputs instead of 64. Kernels `mm`, `ms` and `mv` in `../lib/gpu.metal` follow group 32: `mm` keeps its 64-input steps and applies scale, bias and input sum to each 32-input half; there is no group-64 path. A 300-token prompt went from 502 ms (Flint 1.0, 2026-12-02) to 481 ms (623.1 tok/s), a 2000-token prompt from about 2.22 s (900 tok/s) to 2284 ms (875.5 tok/s), best of 3. Decode, on the CPU, went from about 113 to 101-104 tok/s. A 130000-token prompt at the default context of 131072: prefill 581.5 s (223.55 tok/s), decode 18.95 tok/s. The fixtures were regenerated from the CPU path ([experiments-cpu.md](experiments-cpu.md#flint-11)).
+
+## Tiling of the attention kernel
+
+2026-12-03, Flint 1.1, prompt of 16000 tokens, prompt time in ms, base and variant alternated, median of three. `gpu_driver` passed for every variant.
+
+- 32-key tiles (`AK` 64 to 32): 23959 to 28087 (+17.2%). Reverted.
+- Query fragments loaded once before the key loop: 23878 to 28825 (+20.7%). Reverted.
+- 16 tokens per threadgroup with 32-key tiles, 512 threads: 23844 to 27924 (+17.1%). Reverted.
