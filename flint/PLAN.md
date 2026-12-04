@@ -100,6 +100,38 @@ Facts behind the choice (2026-12-03, 10 threads):
 - Do not touch: `src/model.S`, `../lib/attn.S` (job 2), `../lib/threads.S`, `../lib/lib.h` (job 1), other kernels in `gpu.metal`.
 - Size: medium.
 
+### GPU decode
+
+#### How `rec` does it
+
+- One dispatch per 8 tokens (`resident_block.py:70`), 36 to 40 threadgroups of 256 threads; grid barrier `sync_all` (`megakernel.py:137-159`): device fence, atomic arrival counter, spin bounded at 10M iterations with an abort flag.
+- Phases per layer: norm and q/k/v, q/k norm, rope, cache store (`megakernel.py:873-889`); attention partials (`:892-902`); merge (`:903`); o_proj (`:905`); router (`:912`); routed gate/up (`:926`), down (`:928`); dense gate/up, silu, down (`:933-942`); residual. About 7 barriers per MoE layer; lm_head (`:972`), argmax and the next token's embedding on the GPU (`resident_block.py:12-48`).
+- What the barriers save: one kernel launch plus drain per phase (about 340 per token) and the host round trip per token (8 tokens per commit).
+
+#### Measured (`build/gpu_driver models/flint-v1.1 decode`, M4 Pro, after 10 warm-up tokens)
+
+- M1 one `mv` per command buffer, commit and wait: k_proj 512x2048 median 132 us, min 96 us; q_proj 4096x2048 median 116 us, min 96 us.
+- M2 N chained `mv` in one buffer (N 1, 8, 64, 400): k_proj same matrix 100, 124, 273, 1182 us, 2.71 us per dispatch; q_proj same matrix 112, 232, 1361, 7873 us, 19.4 us per dispatch (cache-hot, 270 GB/s); a different 512x2048 expert per dispatch 145, 151, 318, 1347 us, 3.0 us per dispatch (218 GB/s). Encoding 400 dispatches on the CPU: 66 to 93 us.
+- M3 lm_head 192.2 MB as one `mv`: median 0.902 ms, 213 GB/s (min 0.865 ms, 222 GB/s); CPU 10 threads 0.840 ms, 229 GB/s. 16 q_proj of layers 0-15 chained, 83.9 MB: median 0.511 ms, 164 GB/s.
+- M4 simulated token, 1237 `mv`/`rt` dispatches, 1606 MB, no attention, no norms: buffers of at most 512 dispatches and no ordering between dispatches (lower bound) median 8.466 ms (min 8.361, 190 GB/s); commit and wait after each dependent stage (242 per token) median 36.305 ms (150 us per stage).
+- M5 CPU lm_head x4 (10 threads) and GPU lm_head x4 at the same time: CPU 139 GB/s, GPU at least 139 GB/s, sum at least 278 GB/s against 229 GB/s CPU alone.
+
+#### Verdict: not worth building in barrier-free form
+
+- Host-ordered decode (commit and wait per stage): 36.3 ms against CPU 9.5 ms.
+- Unordered lower bound 8.47 ms: 1.03 ms under the CPU, above `rec` 7.2 to 8.1 ms, before attention, norms and ordering. About 291 ordering points per token (6 per MoE layer) leave at most 3.5 us each to break even with the CPU.
+- `mv` streams 164 to 213 GB/s, below the CPU's 226 to 229 GB/s, so the GPU alone does not win on bandwidth.
+- CPU plus GPU together gives 278 GB/s (1606 MB in 5.8 ms ideal), but each handoff costs a round trip (96 us minimum); splitting only lm_head saves 0.84 - 192/278 = 0.15 ms minus one round trip, under the 2% bar.
+- Beating `rec` needs a resident kernel with grid spin barriers: needs owner approval. The bounded alternative is the staged plan below.
+
+#### Staged design (bounded dispatches only, each stage gated)
+
+- Stage 1, host only: `_gpu_barrier` in `../lib/gpu.S` (`memoryBarrierWithScope:` buffers on the existing concurrent encoder, no shader change; missing today). Extend M4 with a barrier at each dependent stage. Measure the ordered token; stop the whole job if it exceeds 8.8 ms (more than 1 us per barrier).
+- Stage 2, `mv` for 0.6 to 5 MB products (fixed grid, loops bounded by `in_dim`): gate M4 unordered at most 7.3 ms (220 GB/s, `rec`'s effective 1606 MB / 7.2 ms = 223 GB/s) and M3 16 q_proj at least 200 GB/s.
+- Stage 3, decode glue as separate bounded kernels, each checked against the CPU in `tests/gpu_driver.c`: rmsnorm, q/k norm and rope, cache store, `attn` with n = 1, router top-6 over a fixed 256 inputs, expert weights addressed through ids read from a buffer (no wait), silu, residual. Gate: one commit and wait per token, ordered token at most 8.0 ms, logits cosine at least 0.9999 and same argmax as the CPU.
+- Stage 4: argmax over a fixed 150144 and embedding lookup on the GPU, K tokens encoded per command buffer: removes the 0.1 ms round trip per token. Gate: greedy tokens byte-identical to the CPU on `02.ids` and `03.ids`.
+- Expected per token: 8.47 + 291 x barrier cost + attention (unmeasured) + 0.1 ms before stage 2; about 7.3 + 0.3 + attention after stage 2 at 1 us per barrier.
+
 ### Not chosen
 
 - Draft tokens verified in one block (H5): verifying 4 tokens costs 16.46 ns per row against 5.85 for one (`test_matmul4`, 10 threads, 2.8x) because the int8 kernel's compute ceiling is only 1.35x above memory; routed experts (35% of bytes) are not shared between tokens; a 2-token block after H6 would cost about 1.5x a token and need more than 50% draft acceptance, which is unmeasured and unlikely for chat; the 513-slot sliding ring is also overwritten by rejected drafts.

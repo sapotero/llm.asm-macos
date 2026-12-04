@@ -102,3 +102,15 @@ A long-running kernel polling a job flag in shared memory never saw the CPU's la
 - 32-key tiles (`AK` 64 to 32): 23959 to 28087 (+17.2%). Reverted.
 - Query fragments loaded once before the key loop: 23878 to 28825 (+20.7%). Reverted.
 - 16 tokens per threadgroup with 32-key tiles, 512 threads: 23844 to 27924 (+17.1%). Reverted.
+
+## Decode on the GPU with the existing kernels
+
+2026-12-03, Flint 1.1, `build/gpu_driver models/flint-v1.1 decode`, existing pipelines only, medians.
+
+- One `mv` dispatch per command buffer, commit and wait: 116 to 132 us, minimum 96 us.
+- Dispatches chained in one command buffer: 2.71 us each for a 512x2048 product, 3.0 us each for a different expert matrix per dispatch (218 GB/s), 19.4 us each for 4096x2048.
+- lm_head as one `mv` dispatch: 0.902 ms, 213 GB/s (CPU 0.840 ms, 229 GB/s). Sixteen q_proj matrices chained: 164 GB/s.
+- All matmuls of one token (1237 dispatches, 1606 MB) with no ordering between them: 8.466 ms. With commit and wait after each of the 242 dependent stages: 36.305 ms. The CPU decodes a full token in 9.5 ms.
+- CPU and GPU reading lm_head at the same time: 139 GB/s each, 278 GB/s together.
+
+A token needs about 291 ordering points, so each may cost at most 3.5 us to match the CPU. No kernel was changed.
