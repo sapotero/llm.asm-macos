@@ -265,6 +265,50 @@ static void test_sample(void) {
     report("sample_token");
 }
 
+static long ref_argmax(const float *x, long n) {
+    long b = 0;
+    for (long i = 1; i < n; i++)
+        if (x[i] > x[b]) b = i;
+    return b;
+}
+
+static void test_argmax(void) {
+    enum { N = 150144 };
+    static float x[N];
+    uint64_t rng = 1;
+    long lens[] = {1, 2, 15, 16, 17, 31, 33, 63, 64, 65, 100, 1003, N - 5, N};
+
+    for (int l = 0; l < (int)(sizeof lens / sizeof *lens); l++) {
+        long n = lens[l];
+        long tail = n - 1 - (n % 16 ? 0 : 3);
+        long pos[] = {0, n - 1, tail, n / 2};
+        fill(x, n, -5, 5);
+        same(sample_token(x, n, 0, 1, 0, &rng), ref_argmax(x, n));
+        for (int p = 0; p < 4; p++) {
+            fill(x, n, -5, 5);
+            x[pos[p]] = 9;
+            same(sample_token(x, n, 0, 1, 0, &rng), pos[p]);
+        }
+        for (int t = 0; t < 4; t++) {
+            for (long i = 0; i < n; i++) x[i] = (float)(int)rnd(0, 4);
+            same(sample_token(x, n, 0, 1, 0, &rng), ref_argmax(x, n));
+        }
+        fill(x, n, -5, 5);
+        x[n - 1] = x[tail] = x[n / 2] = 9;
+        same(sample_token(x, n, 0, 1, 0, &rng), ref_argmax(x, n));
+        for (long i = 0; i < n; i++) x[i] = rnd(0, 1) < 0.5 ? 0.0f : -0.0f;
+        same(sample_token(x, n, 0, 1, 0, &rng), 0);
+        for (long i = 0; i < n; i++) x[i] = -INFINITY;
+        same(sample_token(x, n, 0, 1, 0, &rng), 0);
+        fill(x, n, -5, 5);
+        for (long i = 0; i < n; i += 3) x[i] = NAN;
+        same(sample_token(x, n, 0, 1, 0, &rng), ref_argmax(x, n));
+        x[0] = 1;
+        same(sample_token(x, n, 0, 1, 0, &rng), ref_argmax(x, n));
+    }
+    report("sample_token argmax");
+}
+
 static void test_logit_ops(void) {
     enum { N = 1003 };
     float lg[N], x[N], lp[20];
@@ -319,6 +363,7 @@ int main(void) {
     test_topk_route();
     test_attn();
     test_sample();
+    test_argmax();
     test_logit_ops();
     return failed;
 }

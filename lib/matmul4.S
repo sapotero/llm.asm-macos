@@ -352,6 +352,7 @@ Lq_block:
     next_row x14, x19, x23, x13, x17, x22, 1
     next_row x15, x20, x24, x14, x19, x23, 2
     next_row x16, x21, x25, x15, x20, x24, 3
+    add     x1, x16, x8
     mov     x26, x3
     mov     x27, x11
     mov     x28, x7
@@ -362,6 +363,8 @@ Lq_block:
     zero4   v20, v21, v22, v23
     zero4   v24, v25, v26, v27
 Lq_chunk:
+    prfm    pldl2strm, [x1]
+    add     x1, x1, #CHUNK_BYTES
     gstep
     ldr     d29, [x27], #8
     ldr     d30, [x28], #8
