@@ -307,3 +307,65 @@ kernel void attn(device const float *Q [[buffer(0)]], device const half *KB [[bu
     if (fm < a.hg)
         for (uint i = 0; i < 16; i++) *(device float2 *)(o + i * 8) = reinterpret_cast<thread float2 &>(mo[i].thread_elements());
 }
+
+struct R {
+    uint n, add;
+    float eps;
+};
+
+kernel void rn(device float *X [[buffer(0)]], device float *H [[buffer(1)]], device const float *W [[buffer(2)]],
+               constant R &r [[buffer(3)]], uint t [[thread_index_in_threadgroup]], uint sg [[simdgroup_index_in_threadgroup]],
+               uint lane [[thread_index_in_simdgroup]]) {
+    threadgroup float ps[32];
+    uint n = min(r.n, 16384u);
+    float sum = 0;
+    for (uint i = t; i < n; i += 1024) {
+        float x = X[i];
+        if (r.add) {
+            x += H[i];
+            X[i] = x;
+        }
+        sum = fma(x, x, sum);
+    }
+    sum = simd_sum(sum);
+    if (lane == 0) ps[sg] = sum;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    sum = simd_sum(ps[lane]);
+    float s = precise::divide(1.0f, precise::sqrt(precise::divide(sum, float(n)) + r.eps));
+    for (uint i = t; i < n; i += 1024) H[i] = X[i] * s * W[i];
+}
+
+struct RQ {
+    uint nq, nk, cs;
+    float scale;
+};
+
+kernel void rq(device float *Q [[buffer(0)]], device const float *K [[buffer(1)]], device const float *V [[buffer(2)]],
+               device const float *T [[buffer(3)]], device half *KC [[buffer(4)]], device half *VC [[buffer(5)]],
+               constant RQ &q [[buffer(6)]], uint h [[threadgroup_position_in_grid]], uint i [[thread_index_in_threadgroup]]) {
+    float c = T[i], s = T[HD / 2 + i];
+    if (h < q.nq) {
+        device float *x = Q + h * HD;
+        float x0 = x[i], x1 = x[HD / 2 + i];
+        x[i] = fma(-x1, s, x0 * c) * q.scale;
+        x[HD / 2 + i] = fma(x0, s, x1 * c) * q.scale;
+    } else if (h < q.nq + q.nk) {
+        device const float *x = K + (h - q.nq) * HD;
+        device half *o = KC + (h - q.nq) * q.cs;
+        float x0 = x[i], x1 = x[HD / 2 + i];
+        o[i] = half(fma(-x1, s, x0 * c));
+        o[HD / 2 + i] = half(fma(x0, s, x1 * c));
+    } else {
+        device const float *x = V + (h - q.nq - q.nk) * HD;
+        device half *o = VC + (h - q.nq - q.nk) * q.cs;
+        o[i] = half(x[i]);
+        o[HD / 2 + i] = half(x[HD / 2 + i]);
+    }
+}
+
+kernel void sm(device float *A [[buffer(0)]], device const float *B [[buffer(1)]], constant uint &n [[buffer(2)]],
+               uint i [[thread_position_in_grid]]) {
+    if (i >= n) return;
+    float x = A[i], e = precise::exp(-abs(x));
+    A[i] = precise::divide((x < 0 ? e : 1.0f) * x, e + 1.0f) * B[i];
+}

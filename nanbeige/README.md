@@ -37,12 +37,16 @@ Agreement with MLX: logit cosine 0.999858 (01, CPU), 0.999976 (02, GPU), 0.99996
 
 ## Numbers
 
-Apple M4 Pro, 48 GB, measured 2026-12-14 in Low Power mode (`pmset` `powermode 1`), 10 threads; both engines are slower in this mode (Flint decodes at about 37 tok/s here against 103 tok/s in High Power mode).
+Apple M4 Pro, 48 GB, measured 2026-12-15 in High Power mode (`pmset` `powermode 2`), 10 threads. Single-token decode encodes all 52 layers into one command buffer (one commit and wait per token).
 
-`build/asm-llm --tokens "$(cat tests/fixtures/gen/NN.ids)" -n 128 --temp 0`, best of 3:
+`build/asm-llm --tokens "$(cat tests/fixtures/gen/NN.ids)" -n 64 --temp 0`, best of 3:
 
-- 370-token prompt: prefill 370 tok in 7123 ms (51.94 tok/s), decode 128 tok 4.94 tok/s; peak resident set 18.87 GB, peak footprint 0.34 GB
-- 1487-token prompt: prefill 1487 tok in 30474 ms (48.80 tok/s), decode 128 tok 4.73 tok/s; peak resident set 19.43 GB, peak footprint 0.89 GB
+- 370-token prompt: prefill 370 tok in 4643 ms (79.70 tok/s), decode 64 tok 11.34 tok/s; peak resident set 18.85 GB, peak footprint 0.31 GB
+- 1487-token prompt: prefill 1487 tok in 18516 ms (80.31 tok/s), decode 64 tok 10.19 tok/s; peak resident set 19.40 GB, peak footprint 0.87 GB
+
+One decode token (`build/forward_driver` on a 1-token prompt) takes about 100 ms: 1 ms to encode, the rest waiting on the GPU.
+
+The measurements below were taken on 2026-12-14 in Low Power mode (`pmset` `powermode 1`), before decode moved into one command buffer; both engines are slower in that mode (Flint decodes at about 37 tok/s there against 103 tok/s in High Power mode).
 
 On the 18-token prompt, decode on the CPU path (`--no-gpu`) measured 3.57, 3.54 and 3.49 tok/s at 8, 10 and 14 threads; the matrix products ran at 62 to 66 GB/s. Decode through the `mv` kernel measured 5.01 tok/s on the same prompt.
 

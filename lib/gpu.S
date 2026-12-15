@@ -24,6 +24,7 @@
 #define S_ADDALLOC 21
 #define S_REQRES 22
 #define S_ADDRSET 23
+#define S_BARRIER 24
 
 #define G_DEV 0
 #define G_QUEUE 8
@@ -32,13 +33,16 @@
 #define G_AT 32
 #define G_RT 40
 #define G_MS 48
-#define G_CB 56
-#define G_ENC 64
-#define G_POOL 72
-#define G_NBUF 80
-#define G_SEL 88
-#define G_RSET 280
-#define G_BUFS 288
+#define G_RN 56
+#define G_RQ 64
+#define G_SM 72
+#define G_CB 80
+#define G_ENC 88
+#define G_POOL 96
+#define G_NBUF 104
+#define G_SEL 112
+#define G_RSET 312
+#define G_BUFS 320
 #define BUF_ENTRY 24
 #define MAX_BUFS 64
 #define G_SIZE (G_BUFS + BUF_ENTRY * MAX_BUFS)
@@ -82,6 +86,7 @@ sel_names:
     .asciz  "addAllocation:"
     .asciz  "requestResidency"
     .asciz  "addResidencySet:"
+    .asciz  "memoryBarrierWithScope:"
     .byte   0
 kernel_names:
     .asciz  "mm"
@@ -89,6 +94,9 @@ kernel_names:
     .asciz  "attn"
     .asciz  "rt"
     .asciz  "ms"
+    .asciz  "rn"
+    .asciz  "rq"
+    .asciz  "sm"
 metal_src:
     .incbin "gpu.metal"
     .byte   0
@@ -268,7 +276,7 @@ Linit_sel_done:
     cbz     x0, Linit_compile
     load_address x21, kernel_names
     add     x22, x19, #G_MM
-    mov     x23, #5
+    mov     x23, #8
 Linit_pipe:
     mov     x0, x21
     bl      Lnsstr
@@ -581,6 +589,66 @@ Lenc_unbound:
     bl      Lprint1
     mov     w0, #1
     b       Lmm_ret
+
+    .globl  _gpu_rmsnorm
+    .p2align 2
+_gpu_rmsnorm:
+    mov     x2, #1
+    mov     x3, #1024
+    mov     x4, #3
+    mov     x5, #12
+    mov     x6, #G_RN
+    b       Lkern
+
+    .globl  _gpu_rope
+    .p2align 2
+_gpu_rope:
+    mov     x3, #64
+    mov     x4, #6
+    mov     x5, #16
+    mov     x6, #G_RQ
+    b       Lkern
+
+    .globl  _gpu_silu
+    .p2align 2
+_gpu_silu:
+    mov     x3, #256
+    mov     x4, #2
+    mov     x5, #4
+    mov     x6, #G_SM
+Lkern:
+    enc_enter
+    load_address x19, gpu_state
+    mov     x20, x4
+    mov     x21, x1
+    mov     x22, x5
+    mov     x8, #1
+    stp     x2, x8, [sp, #MM_GRID]
+    str     x8, [sp, #MM_GRID + 16]
+    stp     x3, x8, [sp, #MM_THREADS]
+    str     x8, [sp, #MM_THREADS + 16]
+    add     x9, sp, #MM_ARGS
+Lkern_arg:
+    ldr     x8, [x0], #8
+    str     x8, [x9], #8
+    subs    x4, x4, #1
+    b.ne    Lkern_arg
+    ldr     x2, [x19, x6]
+    b       Lenc
+
+    .globl  _gpu_barrier
+    .p2align 2
+_gpu_barrier:
+    stp     x29, x30, [sp, #-32]!
+    mov     x29, sp
+    str     x19, [sp, #16]
+    load_address x19, gpu_state
+    ldr     x0, [x19, #G_ENC]
+    mov     x2, #1
+    msg     S_BARRIER
+    ldr     x19, [sp, #16]
+    ldp     x29, x30, [sp], #32
+    ret
 
     .globl  _gpu_commit_wait
     .p2align 2
