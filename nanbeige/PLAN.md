@@ -32,7 +32,7 @@ One engine for every model. Shared code moves out of `flint/` before the Nanbeig
 
 - 11600: Flint (not touched).
 - 11601: this engine (`asm/nanbeige` in opencode).
-- 11602: reference, `mlx_lm.server` on the same files (`mlx/nanbeige` in opencode).
+- 11602: reference, `mlx_lm.server` on the same files (`mlx/default_model` in opencode; mlx-lm serves its command-line model under the id `default_model`).
 
 ## Stages
 
@@ -41,4 +41,20 @@ One engine for every model. Shared code moves out of `flint/` before the Nanbeig
 3. CPU engine: done. Logit cosine 0.99986 to 0.99998 against MLX, same top token; greedy ids equal MLX over 32 tokens on fixtures 01 and 03, over 28 on 02.
 4. Server: done (`server/chat.mjs`, no grammar masks); chat and tool-call requests checked on port 11601.
 5. GPU: done. Prompt blocks of 32 tokens or more and single-token decode run on the GPU path (`mv` kernel for decode, faster than the CPU path in the measured Low Power mode).
-6. Measurement against stage 1: numbers in README.md were taken in Low Power mode; repeat in High Power mode.
+6. Measurement against stage 1: done in High Power mode, numbers in README.md.
+
+## Next
+
+Measured 2026-12-15, High Power, after `9af5f5c`. Prompt prefix reuse between requests works (a repeated 2508-token chat returns `cached_tokens` 2508 in 0.8 s).
+
+- Decode: 12.1 tok/s (82 ms/token) at 370 tokens, 5.88 tok/s (170 ms/token) at 10403 tokens; mlx-lm 12.75 tok/s at 400 tokens, 9.14 tok/s (109 ms/token) at 17374 tokens.
+- Prompt: 85 tok/s at 370 tokens, 75.8 tok/s at 10403; mlx-lm 85 tok/s at 17374.
+- opencode `calc.py` task: 313 s, mlx-lm 201 s, both 4 turns.
+
+Jobs, in order:
+
+1. Single-token attention over a long cache. At 10403 tokens decode spends about 88 ms per token more than at 370, while the cache read is 2.2 GB (about 9 ms at 240 GB/s). Split each head's sequence across threadgroups and merge the partial softmax results, with wide fp16 loads. Target: 10 tok/s or more at 10k tokens.
+2. Prompt attention at long context, the same kernel family: prompt speed falls from 88 to 76 tok/s between 1.5k and 10k tokens; measure its share at 10k and fix it with job 1.
+3. Small prompt blocks: blocks of 2 to 31 tokens run on the CPU because `ms` rejects `down_proj` (in_dim 22016 > 8192). Lift the limit so every block of a turn stays on the GPU.
+4. Prompt matmul in half precision for group 64 only: a half weight tile with float accumulation measured 6.5 TFLOPS against 5.8 for the exact kernel (about 97 tok/s); it fails Flint's 1e-4 bound, so Flint keeps the exact kernel.
+5. Prompt-lookup speculative decoding (drafts from n-grams already in the context, verified in one GPU block); needs job 3.
