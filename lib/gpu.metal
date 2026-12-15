@@ -6,7 +6,7 @@ using namespace metal;
 #define LD 72
 
 struct P {
-    uint rows, in_dim, xs, os, nb;
+    uint rows, in_dim, xs, os, nb, gs;
 };
 
 static inline float bf(ushort h) { return as_type<float>(uint(h) << 16); }
@@ -35,11 +35,11 @@ kernel void mm(device const uint4 *W [[buffer(0)]], device const ushort *S [[buf
     threadgroup float xt[BN * LD];
     threadgroup float2 sb[2 * BM];
     threadgroup float cs[2 * BN];
-    uint G = p.in_dim / 64, r0 = tg.x * BM, n0 = tg.y * BN;
+    uint G = p.in_dim / 64, gh = p.gs / 64, r0 = tg.x * BM, n0 = tg.y * BN;
     uint wr = t / 2, wh = t % 2, xi = t / XQ, xq = t % XQ;
     ulong row = min(r0 + wr, p.rows - 1);
     device const uint4 *wp = W + row * (p.in_dim / 32) + wh;
-    device const ushort *s = S + row * (G * 2) + wh, *b = B + row * (G * 2) + wh;
+    device const ushort *s = S + row * ((G * 2) >> gh) + (wh >> gh), *b = B + row * ((G * 2) >> gh) + (wh >> gh);
     bool xv = n0 + xi < p.nb;
     device const float4 *xp = (device const float4 *)(X + ulong(min(n0 + xi, p.nb - 1)) * p.xs) + xq * XV;
     threadgroup half4 *wd = (threadgroup half4 *)(wt + wr * LD + wh * 32);
@@ -57,8 +57,8 @@ kernel void mm(device const uint4 *W [[buffer(0)]], device const ushort *S [[buf
             wd[k * 2] = half4(ushort4(u, u >> 4, u >> 8, u >> 12) & 15) - 8;
             wd[k * 2 + 1] = half4(ushort4(u >> 16, u >> 20, u >> 24, u >> 28) & 15) - 8;
         }
-        float sc = bf(s[g * 2]);
-        sb[wh * BM + wr] = float2(sc, bf(b[g * 2]) + 8 * sc);
+        float sc = bf(s[(g * 2) >> gh]);
+        sb[wh * BM + wr] = float2(sc, bf(b[(g * 2) >> gh]) + 8 * sc);
         float sum = 0;
         for (uint k = 0; k < XV; k++) {
             float4 x = xv ? xp[g * 16 + k] : float4(0);
@@ -135,9 +135,9 @@ kernel void mv(device const uint *W [[buffer(0)]], device const ushort *S [[buff
                uint lane [[thread_index_in_simdgroup]]) {
     uint r = tg * 8 + sg;
     if (r >= p.rows) return;
-    uint G = p.in_dim / 32;
+    uint G = p.in_dim / 32, gh = p.gs / 64;
     device const uint *w = W + ulong(r) * (p.in_dim / 8);
-    device const ushort *s = S + ulong(r) * G, *b = B + ulong(r) * G;
+    device const ushort *s = S + ulong(r) * (G >> gh), *b = B + ulong(r) * (G >> gh);
     for (uint n = 0; n < p.nb; n++) {
         device const float4 *x = (device const float4 *)(X + ulong(n) * p.xs);
         float acc = 0;
@@ -150,7 +150,7 @@ kernel void mv(device const uint *W [[buffer(0)]], device const ushort *S [[buff
                 qx += dot(float4((v >> 16) & 15, (v >> 20) & 15, (v >> 24) & 15, v >> 28), x1);
                 xs += dot(x0 + x1, float4(1));
             }
-            acc += bf(s[g]) * qx + bf(b[g]) * xs;
+            acc += bf(s[g >> gh]) * qx + bf(b[g >> gh]) * xs;
         }
         acc = simd_sum(acc);
         if (lane == 0) O[ulong(n) * p.os + r] = acc;
@@ -162,10 +162,10 @@ kernel void ms(device const uint2 *W [[buffer(0)]], device const ushort *S [[buf
                uint tg [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]],
                uint lane [[thread_index_in_simdgroup]]) {
     uint qd = lane / 4, fm = (qd & 4) + (lane / 2) % 4, fn = (qd & 2) * 2 + lane % 2 * 2;
-    uint G = min(p.in_dim, 8192u) / 64, nc = min((p.nb + 7) / 8, 4u), r = (tg * 4 + sg) * 8 + fm;
+    uint G = min(p.in_dim, 8192u) / 64, gh = p.gs / 64, nc = min((p.nb + 7) / 8, 4u), r = (tg * 4 + sg) * 8 + fm;
     ulong rc = min(r, p.rows - 1);
     device const uint2 *w = W + rc * (G * 4) + fn / 2;
-    device const ushort *s = S + rc * (G * 2) + fn / 4, *b = B + rc * (G * 2) + fn / 4;
+    device const ushort *s = S + rc * ((G * 2) >> gh) + ((fn / 4) >> gh), *b = B + rc * ((G * 2) >> gh) + ((fn / 4) >> gh);
     device const float4 *x[4][2];
     simdgroup_float8x8 acc[4];
     for (uint c = 0; c < 4; c++) {
@@ -174,7 +174,7 @@ kernel void ms(device const uint2 *W [[buffer(0)]], device const ushort *S [[buf
     }
     for (uint g = 0; g < G; g++) {
         uint2 wv = w[g * 4];
-        float sc = bf(s[g * 2]), bi = bf(b[g * 2]);
+        float sc = bf(s[(g * 2) >> gh]), bi = bf(b[(g * 2) >> gh]);
         for (uint c = 0; c < 4; c++)
             if (c < nc) {
                 float4 xv[2][2] = {{x[c][0][g * 16], x[c][0][g * 16 + 1]}, {x[c][1][g * 16], x[c][1][g * 16 + 1]}};
@@ -202,8 +202,8 @@ kernel void ms(device const uint2 *W [[buffer(0)]], device const ushort *S [[buf
 #define NEG -1e30f
 
 struct A {
-    uint n, L, win, ks, cs, pad[3];
-    float sink[32];
+    uint n, L, win, ks, cs, hg, pad[2];
+    float sink[64];
 };
 
 static inline void tile(threadgroup half *kv, device const half *b, device const half *c, uint j, uint thi, uint L, uint t) {
@@ -229,7 +229,7 @@ static inline void rows_scale(thread simdgroup_float8x8 *mo, threadgroup float *
 
 kernel void attn(device const float *Q [[buffer(0)]], device const half *KB [[buffer(1)]], device const half *VB [[buffer(2)]],
                  device const half *KC [[buffer(3)]], device const half *VC [[buffer(4)]], device float *O [[buffer(5)]],
-                 constant A &a [[buffer(6)]], uint2 tg [[threadgroup_position_in_grid]], uint t [[thread_index_in_threadgroup]],
+                 constant A &a [[buffer(6)]], uint2 tg [[threadgroup_position_in_grid]], uint2 ng [[threadgroups_per_grid]], uint t [[thread_index_in_threadgroup]],
                  uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
     threadgroup half kv[AK * HD];
     threadgroup float sp[AT * 8 * AK];
@@ -237,7 +237,7 @@ kernel void attn(device const float *Q [[buffer(0)]], device const half *KB [[bu
     bool live = t0 + sg < a.n;
     uint hi = a.L + tok, lo = a.win && hi > a.win ? hi - a.win : 0;
     uint thi = a.L + min(t0 + AT, a.n) - 1, tlo = a.win && a.L + t0 > a.win ? a.L + t0 - a.win : 0;
-    device const float *q = Q + ulong(tok) * (32 * HD) + g * (8 * HD);
+    device const float *q = Q + ulong(tok) * (ng.y * a.hg * HD) + g * (a.hg * HD);
     device const half *kb = KB + ulong(g) * a.ks, *vb = VB + ulong(g) * a.ks, *kc = KC + ulong(g) * a.cs, *vc = VC + ulong(g) * a.cs;
     threadgroup float *s = sp + sg * 8 * AK;
     simdgroup_float8x8 mo[16];
@@ -302,6 +302,8 @@ kernel void attn(device const float *Q [[buffer(0)]], device const half *KB [[bu
     if (!live) return;
     float sk = a.sink[g * 8 + r], mf = max(m, sk), e = precise::exp(m - mf);
     rows_scale(mo, s, e / (l * e + precise::exp(sk - mf)), lane);
-    device float *o = O + ulong(tok) * (32 * HD) + g * (8 * HD);
-    for (uint i = 0; i < 16; i++) simdgroup_store(mo[i], o + i * 8, HD);
+    uint fm = (lane / 4 & 4) + (lane / 2) % 4, fn = (lane / 4 & 2) * 2 + lane % 2 * 2;
+    device float *o = O + ulong(tok) * (ng.y * a.hg * HD) + g * (a.hg * HD) + fm * HD + fn;
+    if (fm < a.hg)
+        for (uint i = 0; i < 16; i++) *(device float2 *)(o + i * 8) = reinterpret_cast<thread float2 &>(mo[i].thread_elements());
 }

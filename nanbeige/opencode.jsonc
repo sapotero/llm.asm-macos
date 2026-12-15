@@ -1,0 +1,55 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "asm": {
+      "package": "@opencode/ai/providers/openai-compatible",
+      "name": "Nanbeige asm local",
+      "settings": {
+        "baseURL": "http://127.0.0.1:11601/v1",
+        "apiKey": "local"
+      },
+      "models": {
+        "nanbeige": {
+          "name": "Nanbeige4.3-33B (asm)",
+          "limit": {
+            "context": 65536,
+            "output": 8192
+          },
+          "body": {
+            "max_completion_tokens": 8192
+          },
+          "capabilities": {
+            "tools": true,
+            "input": ["text"],
+            "output": ["text"]
+          }
+        }
+      }
+    },
+    "mlx": {
+      "package": "@opencode/ai/providers/openai-compatible",
+      "name": "Nanbeige MLX reference",
+      "settings": {
+        "baseURL": "http://127.0.0.1:11602/v1",
+        "apiKey": "local"
+      },
+      "models": {
+        "default_model": {
+          "name": "Nanbeige4.3-33B (mlx-lm)",
+          "limit": {
+            "context": 65536,
+            "output": 8192
+          },
+          "body": {
+            "max_completion_tokens": 8192
+          },
+          "capabilities": {
+            "tools": true,
+            "input": ["text"],
+            "output": ["text"]
+          }
+        }
+      }
+    }
+  }
+}

@@ -4,7 +4,6 @@
 #define OBUF_SIZE 65536
 #define LBUF_SIZE 256
 #define FMT_MAX 256
-#define SLIDE_REGION (N_SLIDE_LAYERS * N_KV_HEADS * SLIDE_SLOTS * HEAD_DIM * 2)
 #define NS_PER_MS 1000000
 #define WARM_MS 60000
 #define PTHREAD_MUTEX_BYTES 64
@@ -61,12 +60,6 @@
     ldr     x10, [x28, #S_OLEN]
     add     x10, x10, x0
     str     x10, [x28, #S_OLEN]
-.endm
-
-.macro stop_if reg, id, label
-    mov32   x8, \id
-    cmp     \reg, x8
-    b.eq    \label
 .endm
 
     .zerofill __DATA,__bss,serve_state,S_SIZE,4
@@ -344,6 +337,7 @@ _serve_main:
     mov     w0, #SYS_SIGUSR1
     adr     x1, sig_handler
     bl      _signal
+#if SLIDE_REGION
     mov     x0, #0
     mov32   x1, (2 * SLIDE_REGION)
     mov     w2, #SYS_PROT_READ_WRITE
@@ -360,6 +354,7 @@ _serve_main:
     bl      _exit
 Lsnap_ok:
     str     x0, [x28, #S_SNAP]
+#endif
     adr_of  x0, warm_mutex
     mov     x1, #0
     bl      _pthread_mutex_init
@@ -492,6 +487,7 @@ Lcase2:
     lsl     x2, x21, #2
     bl      _memcmp
     cbnz    w0, Lstart
+#if SLIDE_REGION
     ldr     x0, [x27, #CTX_K_SLIDE]
     ldr     x1, [x28, #S_SNAP]
     mov32   x2, SLIDE_REGION
@@ -501,6 +497,7 @@ Lcase2:
     mov32   x2, SLIDE_REGION
     add     x1, x1, x2
     bl      _memcpy
+#endif
     mov     x22, x21
     mov     x24, x21
 Lstart:
@@ -535,6 +532,7 @@ Lprefill:
     str     x24, [x28, #S_CACHE_N]
     cmp     x24, x25
     b.lo    Lprefill
+#if SLIDE_REGION
     ldr     x0, [x28, #S_SNAP]
     ldr     x1, [x27, #CTX_K_SLIDE]
     mov32   x2, SLIDE_REGION
@@ -544,6 +542,7 @@ Lprefill:
     add     x0, x0, x2
     ldr     x1, [x27, #CTX_V_SLIDE]
     bl      _memcpy
+#endif
     str     x25, [x28, #S_KEPT_PROMPT]
     bl      now_ns
     str     x0, [x28, #S_T1]
@@ -620,10 +619,14 @@ Lpick:
     add     x3, x28, #S_SEED
     bl      _sample_token
     sxtw    x20, w0
-    stop_if x20, TOK_EOS, Lstop_tok
-    stop_if x20, TOK_USER, Lstop_tok
-    stop_if x20, TOK_OBSERVATION, Lstop_tok
-    stop_if x20, TOK_DEVELOPER, Lstop_tok
+    mov32   x8, STOP_BASE
+    sub     x8, x20, x8
+    cmp     x8, #STOP_SPAN
+    b.hi    Lnot_stop
+    mov32   x9, STOP_MASK
+    lsr     x9, x9, x8
+    tbnz    x9, #0, Lstop_tok
+Lnot_stop:
     adr_of  x1, fmt_t0
     tbnz    x21, #63, Lemit_t
     adr_of  x1, fmt_t

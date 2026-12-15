@@ -11,7 +11,7 @@ for a in "$@"; do
     -h|--help)
       echo "usage: scripts/prepare.sh [--serve]"
       echo "Checks the machine, downloads the model if needed (scripts/download.sh), runs make and make tok."
-      echo "--serve starts node server/server.mjs on PORT (default 11600)."
+      echo "--serve starts node ../lib/server/server.mjs on PORT (default 11600)."
       exit 0 ;;
     *) echo "prepare: unknown argument $a" >&2; exit 2 ;;
   esac
@@ -71,7 +71,7 @@ if [ "$fail" != 0 ]; then
   exit 1
 fi
 if [ "$serve" = 0 ]; then
-  echo "next: scripts/prepare.sh --serve   (or: cd $ROOT && PORT=$PORT node server/server.mjs)"
+  echo "next: scripts/prepare.sh --serve   (or: cd $ROOT && PORT=$PORT node ../lib/server/server.mjs)"
   exit 0
 fi
 if lsof -nP -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1; then
@@ -79,4 +79,4 @@ if lsof -nP -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1; then
   exit 1
 fi
 echo "base URL http://127.0.0.1:$PORT/v1 (ready when GET /v1/models answers)"
-cd "$ROOT" && PORT=$PORT exec node server/server.mjs
+cd "$ROOT" && PORT=$PORT exec node ../lib/server/server.mjs

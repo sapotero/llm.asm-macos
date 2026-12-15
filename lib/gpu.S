@@ -468,12 +468,20 @@ _gpu_router:
     ldr     x2, [x19, #G_RT]
     mov     x20, #3
     add     x21, sp, #MM_PARAMS
-    mov     x22, #20
+    mov     x22, #24
     b       Lenc
+
+    .globl  _gpu_matmul4_64
+    .p2align 2
+_gpu_matmul4_64:
+    mov     w9, #64
+    b       Lmm_group
 
     .globl  _gpu_matmul4
     .p2align 2
 _gpu_matmul4:
+    mov     w9, #GROUP
+Lmm_group:
     enc_enter
     stp     x0, x1, [sp, #MM_ARGS]
     stp     x2, x3, [sp, #MM_ARGS + 16]
@@ -487,6 +495,7 @@ _gpu_matmul4:
     stp     w7, w8, [sp, #MM_PARAMS]
     stp     w4, w6, [sp, #MM_PARAMS + 8]
     str     w22, [sp, #MM_PARAMS + 16]
+    str     w9, [sp, #MM_PARAMS + 20]
     load_address x19, gpu_state
     mov     x9, #1
     stp     x9, x9, [sp, #MM_GRID + 8]
@@ -530,7 +539,7 @@ Lmm_ms:
 Lmm_pso:
     mov     x20, #5
     add     x21, sp, #MM_PARAMS
-    mov     x22, #20
+    mov     x22, #24
 Lenc:
     ldr     x0, [x19, #G_ENC]
     msg     S_SETPSO

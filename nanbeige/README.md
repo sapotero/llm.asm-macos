@@ -1,0 +1,53 @@
+# Nanbeige on Apple Silicon
+
+An inference engine for Nanbeige4.3-33B, a dense 33B Llama-architecture model with 4-bit weights, on the shared assembly engine in [`../lib/`](../lib). Prompt blocks of 32 tokens or more and single-token decode run on the GPU through the Metal kernels in `../lib/gpu.metal`; short prompt blocks run on the CPU. `../lib/server/server.mjs` puts an OpenAI-compatible HTTP API in front of it.
+
+`nanbeige/` holds only what differs from [Flint](../flint/README.md): `src/defs.h` (constants), `src/load.S` (tensor table), `src/model.S` (dense forward pass), `src/pretok.S`, `server/chat.mjs` (ChatML template, XML tool calls), scripts and fixtures. Design notes and the differences from Flint are in [PLAN.md](PLAN.md). Commands below run from `nanbeige/`.
+
+## Requirements
+
+- Apple Silicon with FEAT_DotProd, FEAT_FP16 and FEAT_I8MM, the Command Line Tools, `node` 20 or later.
+- 32 GB of memory or more: the weights are 18.7 GB. The KV cache takes 208 KB per token of context (fp16, 52 layers, 8 key/value heads of 128), reserved for the whole context and touched as it fills.
+- The model `Nurymanau/Nanbeige4.3-33B-MLX-4bit` at revision `604f4abb0d4ef97550aa76327dfc3953229b9d74` in `models/nanbeige-4.3-33b/` (`scripts/download.sh`), then `make tok`.
+
+## Build and run
+
+```sh
+make tok && make
+PROMPT='Explain RoPE in two sentences.' N=128 scripts/run.sh --temp 0
+```
+
+The flags are the shared engine's (`build/asm-llm -h`, see [Flint](../flint/README.md#running-the-engine-directly)), with these defaults: `-m models/nanbeige-4.3-33b`, `-c 65536` (at most 262144), the prompt wrapped as `<|im_start|>user\n...<|im_end|>\n<|im_start|>assistant\n` unless `--raw`. Generation stops at `<|im_end|>` (166101) or `<|endoftext|>` (166102).
+
+## Server
+
+```sh
+make serve
+```
+
+`node ../lib/server/server.mjs` with `server/chat.mjs` listens on `http://127.0.0.1:11601/v1` and serves the model `nanbeige`. The prompt follows the template in `tokenizer_config.json`: the default system prompt, a tools block in the system message when `tools` are given, assistant turns with `<think>` reasoning, tool results as `<tool_response>` in a user turn, and generation that opens with `<think>\n`. Text before `</think>` comes back as `reasoning_content`; `<tool_call>\n<function=NAME>\n<parameter=K>\nV\n</parameter>\n</function>\n</tool_call>` comes back as `tool_calls` (values typed by the tool's JSON schema). There are no grammar masks: `tool_choice` `required` or a named function and `response_format` other than `text` return 400.
+
+## Checks
+
+`make check` (`scripts/check.sh`, about 2 minutes, loads the model several times) runs the kernel tests, the tokenizer fixtures, the forward pass on the three fixtures in `tests/fixtures/gen/` (01 on the CPU path, 02 and 03 on the GPU path; logit cosine at least 0.999 and the same top token as MLX) and greedy decoding of 32 tokens per fixture (at least the first 24 ids equal to MLX).
+
+The fixtures come from MLX: `uvx --from mlx-lm python -I tools/mlxref.py models/nanbeige-4.3-33b tests/fixtures/gen/01.ids ...` writes `NN.logits` (fp32 logits after the prompt) and `NN.greedy` (32 greedy ids) next to each `NN.ids`. The prompts are ChatML user turns tokenized by this engine: a short question (18 tokens), `tests/fixtures/prompts/short.txt` (370 tokens) and the first 40 lines of `tests/fixtures/prompts/long.txt` (1487 tokens).
+
+Agreement with MLX: logit cosine 0.999858 (01, CPU), 0.999976 (02, GPU), 0.999966 (03, GPU); largest absolute logit difference 1.11, 0.54, 0.65; greedy ids equal over all 32 tokens on 01 and 03, over the first 28 on 02.
+
+## Numbers
+
+Apple M4 Pro, 48 GB, measured 2026-12-14 in Low Power mode (`pmset` `powermode 1`), 10 threads; both engines are slower in this mode (Flint decodes at about 37 tok/s here against 103 tok/s in High Power mode).
+
+`build/asm-llm --tokens "$(cat tests/fixtures/gen/NN.ids)" -n 128 --temp 0`, best of 3:
+
+- 370-token prompt: prefill 370 tok in 7123 ms (51.94 tok/s), decode 128 tok 4.94 tok/s; peak resident set 18.87 GB, peak footprint 0.34 GB
+- 1487-token prompt: prefill 1487 tok in 30474 ms (48.80 tok/s), decode 128 tok 4.73 tok/s; peak resident set 19.43 GB, peak footprint 0.89 GB
+
+On the 18-token prompt, decode on the CPU path (`--no-gpu`) measured 3.57, 3.54 and 3.49 tok/s at 8, 10 and 14 threads; the matrix products ran at 62 to 66 GB/s. Decode through the `mv` kernel measured 5.01 tok/s on the same prompt.
+
+Over HTTP against `mlx_lm.server` (mlx-lm 0.32.2) on the same files, same mode, one chat request with `max_tokens` 128 and temperature 0, best of 3 (`tests/fixtures/prompts/short.txt` and `long.txt` with a random first line):
+
+- 402-token chat: first token 8.37 s, decode 4.9 tok/s; mlx-lm 6.39 s, 7.7 tok/s
+- 2517-token chat: first token 55.3 s, decode 4.0 tok/s; mlx-lm 43.2 s, 7.4 tok/s
+- opencode 2.1.4, `opencode run --auto "Fix the bug in calc.py so add returns the sum. Edit the file."` on a two-line file: fixed and verified in 564 s (5 model turns); mlx-lm 343 s (4 turns)

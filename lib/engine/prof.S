@@ -32,7 +32,7 @@ name_kv_store:     .asciz "kv store"
 name_attention:    .asciz "attention"
 name_o_proj:       .asciz "o_proj"
 name_residual:     .asciz "residual"
-name_router:       .asciz "router+top6"
+name_router:       .asciz PROF_ROUTER_NAME
 name_gate_up:      .asciz "gate+up"
 name_silu:         .asciz "silu"
 name_down:         .asciz "down"

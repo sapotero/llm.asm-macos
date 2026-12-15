@@ -1,0 +1,19 @@
+<|im_start|>assistant
+```python
+import os
+
+class Foo(object):
+    def __init__(self, x: int = 0) -> None:
+        self.x = x  # comment
+
+    def run(self):
+	if self.x >= 10 and not os.path.exists("/tmp/a b"):
+		return [i ** 2 for i in range(self.x)]
+        return {"k": None}
+```
+
+func main() {
+	fmt.Println("hi")
+}
+    
+	 	

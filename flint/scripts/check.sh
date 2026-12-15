@@ -37,7 +37,7 @@ long() {
 
 e2e() {
   port=$(node -e "const s=require('net').createServer().listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})")
-  PORT=$port node server/server.mjs &
+  PORT=$port node ../lib/server/server.mjs &
   pid=$!
   i=0
   until curl -sf "http://127.0.0.1:$port/v1/models" >/dev/null; do

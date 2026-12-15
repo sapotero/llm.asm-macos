@@ -13,7 +13,7 @@ void sigmoid_f32(float *x, long n);
 void rope_half_f32(float *x, const float *cos, const float *sin, long half);
 void topk_route(const float *scores, int *idx, float *weights, long n, long k);
 void attn_block(const float *q, const uint16_t *k, const uint16_t *v, long n, float *part);
-void attn_merge(const float *parts, long nb, const float *sinks, float *out);
+void attn_merge(const float *parts, long nb, const float *sinks, float *out, long heads);
 int sample_token(const float *logits, long n, float temp, float top_p, long top_k, uint64_t *rng);
 void apply_penalties(float *logits, const uint16_t *counts, long n, float presence, float frequency);
 void apply_mask(float *logits, const uint8_t *bits, long n);
@@ -179,7 +179,7 @@ static void test_attn(void) {
     long ns[3] = {1, 513, 5000}, nbs[2] = {1, 7};
     for (int c = 0; c < 3; c++) {
         long n = ns[c];
-        float q[G * D], sinks[G], out[G * D];
+        float q[G * D], sinks[G], out[G * D], out7[G * D];
         uint16_t *k = malloc(n * D * 2), *v = malloc(n * D * 2);
         float *parts = malloc(7 * PART * sizeof(float));
         double *p = malloc(n * sizeof(double));
@@ -195,7 +195,11 @@ static void test_attn(void) {
                 long lo = b * n / nb, hi = (b + 1) * n / nb;
                 attn_block(q, k + lo * D, v + lo * D, hi - lo, parts + b * PART);
             }
-            attn_merge(parts, nb, sinks, out);
+            attn_merge(parts, nb, sinks, out, G);
+            memset(out7, 0xff, sizeof out7);
+            attn_merge(parts, nb, sinks, out7, G - 1);
+            same(memcmp(out7, out, (G - 1) * D * 4), 0);
+            same(out7[(G - 1) * D] != out7[(G - 1) * D], 1);
             for (int h = 0; h < G; h++) {
                 double m = sinks[h];
                 for (long j = 0; j < n; j++) {

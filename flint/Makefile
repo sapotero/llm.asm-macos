@@ -21,14 +21,16 @@ build/asm-llm: $(ENGINE_OBJS) $(LIBA)
 $(LIBA): FORCE
 	$(MAKE) -C $(LIB)
 
-build/%.o: src/%.S src/defs.h $(LIB)/lib.h
+vpath %.S src $(LIB)/engine
+
+build/%.o: %.S src/defs.h $(LIB)/lib.h
 	mkdir -p build
-	$(CC) -arch arm64 $(ASFLAGS) -c -o $@ $<
+	$(CC) -arch arm64 $(ASFLAGS) -Isrc -c -o $@ $<
 
 tok: $(MODEL)/tokenizer.bin
 
-$(MODEL)/tokenizer.bin: tools/tokidx.mjs $(MODEL)/tokenizer.json
-	node tools/tokidx.mjs $(MODEL)
+$(MODEL)/tokenizer.bin: $(LIB)/tools/tokidx.mjs $(MODEL)/tokenizer.json
+	node $(LIB)/tools/tokidx.mjs $(MODEL)
 
 unicode:
 	node tools/gen_unicode.mjs
@@ -85,7 +87,7 @@ bench: build/asm-llm
 	scripts/bench.sh
 
 serve: build/asm-llm $(MODEL)/tokenizer.bin
-	node server/server.mjs
+	node $(LIB)/server/server.mjs
 
 clean:
 	rm -rf build
