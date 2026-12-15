@@ -37,14 +37,14 @@ Agreement with MLX: logit cosine 0.999858 (01, CPU), 0.999976 (02, GPU), 0.99996
 
 ## Numbers
 
-Apple M4 Pro, 48 GB, measured 2026-12-15 in High Power mode (`pmset` `powermode 2`), 10 threads. Single-token decode encodes all 52 layers into one command buffer (one commit and wait per token).
+Apple M4 Pro, 48 GB, measured 2026-12-15 in High Power mode (`pmset` `powermode 2`), 10 threads. Single-token decode encodes all 52 layers, the last residual add, the final norm and lm_head into one command buffer (one commit and wait per token); the CPU only samples from the logits.
 
 `build/asm-llm --tokens "$(cat tests/fixtures/gen/NN.ids)" -n 64 --temp 0`, best of 3:
 
-- 370-token prompt: prefill 370 tok in 4271 ms (86.63 tok/s), decode 64 tok 12.19 tok/s; peak resident set 18.85 GB, peak footprint 0.31 GB
-- 1487-token prompt: prefill 1487 tok in 17035 ms (87.29 tok/s), decode 64 tok 10.80 tok/s; peak resident set 19.40 GB, peak footprint 0.87 GB
+- 370-token prompt: prefill 370 tok in 4238 ms (87.31 tok/s), decode 64 tok 12.48 tok/s; peak resident set 18.85 GB, peak footprint 0.31 GB
+- 1487-token prompt: prefill 1487 tok in 16895 ms (88.01 tok/s), decode 64 tok 11.15 tok/s; peak resident set 19.40 GB, peak footprint 0.87 GB
 
-One decode token (`build/forward_driver` on a 1-token prompt) takes about 80 ms: 1 ms to encode, the rest waiting on the GPU.
+One decode token (`build/forward_driver` on a 1-token prompt) takes about 80 ms: 1 ms to encode, the rest waiting on the GPU. Moving lm_head (3.4 ms/token on the CPU at 194 GB/s) into the decode command buffer raised decode, alternating old and new binaries, best of 3, from 12.11 to 12.48 tok/s on the 370-token prompt and from 10.96 to 11.15 tok/s on the 1487-token prompt.
 
 The 1487-token prefill (`build/forward_driver models/nanbeige-4.3-33b tests/fixtures 03`) spends on the GPU: gate_up 8646 ms, down 4407, qkv 1824, o 1392, attention 514 (before the `mm` change below: 9533, 4870, 2027, 1547, 511).
 

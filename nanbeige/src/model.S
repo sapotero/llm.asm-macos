@@ -382,8 +382,11 @@ _model_forward_block:
 Lgpu_block:
     bl      gpu_layers
     cbnz    w0, Lforward_ret
+    cmp     x22, #1
     mov     x22, #1
-    b       Lhead
+    b.ne    Lhead
+    prof_lap PROF_FINAL_NORM
+    b       Lforward_done
 
 Lcpu_block:
     tok_loop Lrope_tok
@@ -1143,8 +1146,26 @@ Lg_one_layer:
     add     x21, x21, #1
     cmp     x21, #N_LAYERS
     b.lo    Lg_one_layer
+    load_address x20, _g_ctx
+    ldr     x2, [x20, #CTX_NORM]
+    mov     w3, #1
+    bl      gb_rn
+    cbnz    w0, gpu_fail
+    bl      _gpu_barrier
+    ldp     x0, x1, [x20, #CTX_HEAD_W]
+    ldr     x2, [x20, #CTX_HEAD_B]
+    ldr     x3, [x19, #GB_H]
+    mov     x4, #DIM
+    ldr     x5, [x20, #CTX_LOGITS]
+    mov32   x6, VOCAB
+    mov     x7, x6
+    mov     x8, #DIM
+    stp     x8, x22, [sp]
+    bl      _gpu_matmul4_64
+    cbnz    w0, gpu_fail
     gwait   GP_QKV
-    b       Lg_res
+    mov     w0, #0
+    b       Lg_ret
 
     .p2align 4
 gpu_fail:
