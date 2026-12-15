@@ -26,6 +26,8 @@ build/test_matmul4: tests/test_matmul4.c build/matmul4.o
 bench: build/bench_mv
 	build/bench_mv 64
 	build/bench_mv 32
+	build/bench_mv 64 1487
+	build/bench_mv 32 1487
 
 build/bench_mv: tests/bench_mv.c build/gpu.o
 	$(CC) $(CFLAGS) -framework Metal -framework Foundation -lobjc -o $@ tests/bench_mv.c build/gpu.o

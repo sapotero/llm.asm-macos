@@ -41,10 +41,14 @@ Apple M4 Pro, 48 GB, measured 2026-12-15 in High Power mode (`pmset` `powermode 
 
 `build/asm-llm --tokens "$(cat tests/fixtures/gen/NN.ids)" -n 64 --temp 0`, best of 3:
 
-- 370-token prompt: prefill 370 tok in 4643 ms (79.70 tok/s), decode 64 tok 12.46 tok/s; peak resident set 18.85 GB, peak footprint 0.31 GB
-- 1487-token prompt: prefill 1487 tok in 18516 ms (80.31 tok/s), decode 64 tok 11.08 tok/s; peak resident set 19.40 GB, peak footprint 0.87 GB
+- 370-token prompt: prefill 370 tok in 4271 ms (86.63 tok/s), decode 64 tok 12.19 tok/s; peak resident set 18.85 GB, peak footprint 0.31 GB
+- 1487-token prompt: prefill 1487 tok in 17035 ms (87.29 tok/s), decode 64 tok 10.80 tok/s; peak resident set 19.40 GB, peak footprint 0.87 GB
 
 One decode token (`build/forward_driver` on a 1-token prompt) takes about 80 ms: 1 ms to encode, the rest waiting on the GPU.
+
+The 1487-token prefill (`build/forward_driver models/nanbeige-4.3-33b tests/fixtures 03`) spends on the GPU: gate_up 8646 ms, down 4407, qkv 1824, o 1392, attention 514 (before the `mm` change below: 9533, 4870, 2027, 1547, 511).
+
+The `mm` kernel (prompt 4-bit matrix product, 64 rows by 32 tokens per threadgroup, 32 inputs per step with the weights dequantized to float in threadgroup memory) on random weights, `make -C ../lib bench`, 1487 tokens, best of 3, TFLOPS at group 64: qkv 5.79, o 5.76, gate_up 5.77, down 5.67 (5.20, 5.17, 5.18, 5.15 with the previous kernel, which kept integer weights in half precision and applied scales per 32 inputs from a second accumulator); at group 32 the same within 2%. A half-precision weight tile (dequantized `q*s+b`) reached 6.5 TFLOPS but misses the 1e-4 error bound of Flint `gputest` on down_proj (1.5e-4), and a half-precision activation tile overflows on the x1e6 input test; neither was kept.
 
 The `mv` kernel (single-token 4-bit matrix-vector product, four rows per simdgroup) on random weights, `make -C ../lib bench`, best of 3, GB/s counting weights, scales and biases, with q, k, v and gate, up dispatched together as in decode: qkv 240, o 237, gate_up 254, down 244; k alone 173 (dispatch overhead bound). One dispatch for q, k, v and one for gate, up (a kernel taking all three tensors) measured the same, qkv 239 and gate_up 252 against 242 and 252.5 dispatched separately, and decode the same (12.46 and 11.09 tok/s), because the concurrent encoder already overlaps the separate dispatches; it was not kept.
 
