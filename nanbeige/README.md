@@ -46,7 +46,7 @@ Apple M4 Pro, 48 GB, measured 2026-12-15 in High Power mode (`pmset` `powermode 
 
 One decode token (`build/forward_driver` on a 1-token prompt) takes about 80 ms: 1 ms to encode, the rest waiting on the GPU.
 
-The `mv` kernel (single-token 4-bit matrix-vector product, four rows per simdgroup) on random weights, `make -C ../lib bench`, best of 3, GB/s counting weights, scales and biases, with q, k, v and gate, up dispatched together as in decode: qkv 240, o 237, gate_up 254, down 244; k alone 173 (dispatch overhead bound).
+The `mv` kernel (single-token 4-bit matrix-vector product, four rows per simdgroup) on random weights, `make -C ../lib bench`, best of 3, GB/s counting weights, scales and biases, with q, k, v and gate, up dispatched together as in decode: qkv 240, o 237, gate_up 254, down 244; k alone 173 (dispatch overhead bound). One dispatch for q, k, v and one for gate, up (a kernel taking all three tensors) measured the same, qkv 239 and gate_up 252 against 242 and 252.5 dispatched separately, and decode the same (12.46 and 11.09 tok/s), because the concurrent encoder already overlaps the separate dispatches; it was not kept.
 
 The measurements below were taken on 2026-12-14 in Low Power mode (`pmset` `powermode 1`), before decode moved into one command buffer; both engines are slower in that mode (Flint decodes at about 37 tok/s there against 103 tok/s in High Power mode).
 
