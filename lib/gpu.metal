@@ -129,31 +129,39 @@ kernel void rt(device const ushort4 *W [[buffer(0)]], device const float *X [[bu
     }
 }
 
-kernel void mv(device const uint *W [[buffer(0)]], device const ushort *S [[buffer(1)]], device const ushort *B [[buffer(2)]],
+kernel void mv(device const uint2 *W [[buffer(0)]], device const ushort *S [[buffer(1)]], device const ushort *B [[buffer(2)]],
                device const float *X [[buffer(3)]], device float *O [[buffer(4)]], constant P &p [[buffer(5)]],
                uint tg [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]],
                uint lane [[thread_index_in_simdgroup]]) {
-    uint r = tg * 8 + sg;
-    if (r >= p.rows) return;
-    uint G = p.in_dim / 32, gh = p.gs / 64;
-    device const uint *w = W + ulong(r) * (p.in_dim / 8);
-    device const ushort *s = S + ulong(r) * (G >> gh), *b = B + ulong(r) * (G >> gh);
-    for (uint n = 0; n < p.nb; n++) {
-        device const float4 *x = (device const float4 *)(X + ulong(n) * p.xs);
-        float acc = 0;
-        for (uint g = lane; g < G; g += 32) {
-            float qx = 0, xs = 0;
-            for (uint k = 0; k < 4; k++) {
-                uint v = w[g * 4 + k];
-                float4 x0 = x[g * 8 + k * 2], x1 = x[g * 8 + k * 2 + 1];
-                qx += dot(float4(v & 15, (v >> 4) & 15, (v >> 8) & 15, (v >> 12) & 15), x0);
-                qx += dot(float4((v >> 16) & 15, (v >> 20) & 15, (v >> 24) & 15, v >> 28), x1);
-                xs += dot(x0 + x1, float4(1));
-            }
-            acc += bf(s[g >> gh]) * qx + bf(b[g >> gh]) * xs;
+    uint r0 = (tg * 2 + sg) * 4, gh = p.gs / 64, ng = (p.in_dim / 32) >> gh;
+    if (r0 >= p.rows) return;
+    device const uint2 *w[4];
+    device const ushort *s[4], *b[4];
+    for (uint i = 0; i < 4; i++) {
+        ulong r = min(r0 + i, p.rows - 1);
+        w[i] = W + r * (p.in_dim / 16) + lane;
+        s[i] = S + r * ng + ((lane / 2) >> gh);
+        b[i] = B + r * ng + ((lane / 2) >> gh);
+    }
+    device const float4 *x = (device const float4 *)X + lane * 4;
+    const float4 lo = float4(1, 1.0f / 16, 1.0f / 256, 1.0f / 4096), hi = lo / 65536;
+    float acc[4] = {0, 0, 0, 0};
+    for (uint k = 0; k < p.in_dim / 512; k++) {
+        float4 x0 = x[k * 128], x1 = x[k * 128 + 1], x2 = x[k * 128 + 2], x3 = x[k * 128 + 3];
+        float xs = dot(x0 + x1 + x2 + x3, float4(1));
+        x0 *= lo, x1 *= hi, x2 *= lo, x3 *= hi;
+        for (uint i = 0; i < 4; i++) {
+            uint2 v = w[i][k * 32];
+            float qx = dot(x0, float4(v.x & 0xf, v.x & 0xf0, v.x & 0xf00, v.x & 0xf000)) +
+                       dot(x1, float4(v.x & 0xf0000, v.x & 0xf00000, v.x & 0xf000000, v.x & 0xf0000000)) +
+                       dot(x2, float4(v.y & 0xf, v.y & 0xf0, v.y & 0xf00, v.y & 0xf000)) +
+                       dot(x3, float4(v.y & 0xf0000, v.y & 0xf00000, v.y & 0xf000000, v.y & 0xf0000000));
+            acc[i] += bf(s[i][(k * 16) >> gh]) * qx + bf(b[i][(k * 16) >> gh]) * xs;
         }
-        acc = simd_sum(acc);
-        if (lane == 0) O[ulong(n) * p.os + r] = acc;
+    }
+    for (uint i = 0; i < 4; i++) {
+        float a = simd_sum(acc[i]);
+        if (lane == 0 && r0 + i < p.rows) O[r0 + i] = a;
     }
 }
 

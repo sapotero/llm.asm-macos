@@ -525,10 +525,13 @@ Lmm_group:
     ldr     x2, [x19, #G_MM]
     b       Lmm_pso
 Lmm_mv:
+    mov     w0, #1
+    tst     x8, #511
+    b.ne    Lmm_ret
     add     x8, x21, #7
     lsr     x8, x8, #3
     str     x8, [sp, #MM_GRID]
-    mov     x8, #256
+    mov     x8, #64
     str     x8, [sp, #MM_THREADS]
     ldr     x2, [x19, #G_MV]
     b       Lmm_pso

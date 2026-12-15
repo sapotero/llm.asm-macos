@@ -41,10 +41,12 @@ Apple M4 Pro, 48 GB, measured 2026-12-15 in High Power mode (`pmset` `powermode 
 
 `build/asm-llm --tokens "$(cat tests/fixtures/gen/NN.ids)" -n 64 --temp 0`, best of 3:
 
-- 370-token prompt: prefill 370 tok in 4643 ms (79.70 tok/s), decode 64 tok 11.34 tok/s; peak resident set 18.85 GB, peak footprint 0.31 GB
-- 1487-token prompt: prefill 1487 tok in 18516 ms (80.31 tok/s), decode 64 tok 10.19 tok/s; peak resident set 19.40 GB, peak footprint 0.87 GB
+- 370-token prompt: prefill 370 tok in 4643 ms (79.70 tok/s), decode 64 tok 12.46 tok/s; peak resident set 18.85 GB, peak footprint 0.31 GB
+- 1487-token prompt: prefill 1487 tok in 18516 ms (80.31 tok/s), decode 64 tok 11.08 tok/s; peak resident set 19.40 GB, peak footprint 0.87 GB
 
-One decode token (`build/forward_driver` on a 1-token prompt) takes about 100 ms: 1 ms to encode, the rest waiting on the GPU.
+One decode token (`build/forward_driver` on a 1-token prompt) takes about 80 ms: 1 ms to encode, the rest waiting on the GPU.
+
+The `mv` kernel (single-token 4-bit matrix-vector product, four rows per simdgroup) on random weights, `make -C ../lib bench`, best of 3, GB/s counting weights, scales and biases, with q, k, v and gate, up dispatched together as in decode: qkv 240, o 237, gate_up 254, down 244; k alone 173 (dispatch overhead bound).
 
 The measurements below were taken on 2026-12-14 in Low Power mode (`pmset` `powermode 1`), before decode moved into one command buffer; both engines are slower in that mode (Flint decodes at about 37 tok/s there against 103 tok/s in High Power mode).
 
