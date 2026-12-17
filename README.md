@@ -81,4 +81,4 @@ cd nanbeige && scripts/download.sh && make serve
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE). Parts of `lib/gpu.metal` are adapted from [MLX](https://github.com/ml-explore/mlx), also MIT: [lib/LICENSE.mlx](lib/LICENSE.mlx).
