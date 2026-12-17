@@ -103,11 +103,12 @@ int main(int argc, char **argv)
     clock_gettime(CLOCK_MONOTONIC, &t1);
     double secs = (t1.tv_sec - t0.tv_sec) + (t1.tv_nsec - t0.tv_nsec) * 1e-9;
     printf("tokens %ld time %.2f s %.2f tok/s\n", n, secs, n / secs);
-    static const char *split[] = {"embed", "attn_norm", "qkv_gpu", "rope", "attention", "kv_store", "o_gpu", "ffn_norm", "gate_up_gpu", "silu", "down_gpu", "residual", "encode"};
+    static const char *split[] = {"embed", "attn_norm", "qkv_gpu", "rope", "attention", NULL, "o_gpu", "ffn_norm", "gate_up_gpu", "silu", "down_gpu", "residual", "encode"};
     if (g_gpu_prof[12]) {
         printf("gpu split ms:");
         for (int i = 0; i < 13; i++)
-            printf(" %s %.0f", split[i], g_gpu_prof[i] * 1e-6);
+            if (split[i])
+                printf(" %s %.0f", split[i], g_gpu_prof[i] * 1e-6);
         printf("\n");
     }
     const float *logits = *(float **)(g_ctx + CTX_LOGITS);

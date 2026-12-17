@@ -42,7 +42,21 @@
 #define S_STOP 184
 #define S_TPTR 192
 #define S_SNAP 200
+#ifdef DRAFT_MAX
+#define S_LOGITS 256
+#define S_DLEFT 264
+#define S_DPTR 272
+#define S_DSKIP 280
+#define S_DFAIL 288
+#define S_DHIT 296
+#define S_DSENT 304
+#define S_DACC 312
+#define S_DBASE 320
+#define S_SIZE 336
+#define CH_ZERO 48
+#else
 #define S_SIZE 256
+#endif
 
 .macro adr_of reg, sym
     adrp    \reg, \sym@PAGE
@@ -75,6 +89,9 @@
     .zerofill __DATA,__bss,newids,(MAX_CTX * 4),4
     .zerofill __DATA,__bss,lp_ids,(MAX_TOP_LOGPROBS * 4),4
     .zerofill __DATA,__bss,lp_vals,(MAX_TOP_LOGPROBS * 4),4
+#ifdef DRAFT_MAX
+    .zerofill __DATA,__bss,dblk,((DRAFT_MAX + 1) * 4),4
+#endif
 
     .section __TEXT,__cstring,cstring_literals
 fmt_ready:  .asciz "R\n"
@@ -89,6 +106,10 @@ fmt_bad:    .asciz "X bad request line\n"
 fmt_long:   .asciz "X prompt does not fit the context\n"
 fmt_empty:  .asciz "X empty prompt\n"
 fmt_nosnap: .asciz "[asm-llm] serve: cannot map the snapshot region\n"
+#ifdef DRAFT_MAX
+fmt_draft:  .asciz "[asm-llm] drafts: %ld of %ld accepted\n"
+env_draft:  .asciz "DRAFT"
+#endif
 
     .text
 
@@ -370,6 +391,18 @@ Lsnap_ok:
     mov     x3, #0
     bl      _pthread_create
 Lready:
+#ifdef DRAFT_MAX
+    adr_of  x0, env_draft
+    bl      _getenv
+    cbz     x0, Ldraft_on
+    ldrb    w8, [x0]
+    cmp     w8, #CH_ZERO
+    b.eq    Ldraft_off
+Ldraft_on:
+    bl      _model_block_logits
+    str     x0, [x28, #S_DBASE]
+Ldraft_off:
+#endif
     ofmt    fmt_ready
     bl      oflush
 
@@ -448,6 +481,12 @@ Lparse:
     adr_of  x8, _g_cancel
     str     wzr, [x8]
     str     xzr, [x28, #S_GEN]
+#ifdef DRAFT_MAX
+    ldr     x8, [x27, #CTX_LOGITS]
+    stp     x8, xzr, [x28, #S_LOGITS]
+    stp     xzr, xzr, [x28, #S_DSKIP]
+    stp     xzr, xzr, [x28, #S_DSENT]
+#endif
     mov     x0, x19
     ldr     x1, [x28, #S_PLEN]
     adr_of  x2, newids
@@ -587,7 +626,11 @@ Ldecode:
     bl      rd_bytes
     cbz     w0, Lexit
 Lsample:
+#ifdef DRAFT_MAX
+    ldr     x19, [x28, #S_LOGITS]
+#else
     ldr     x19, [x27, #CTX_LOGITS]
+#endif
     mov     x0, x19
     adr_of  x1, counts
     mov32   x2, VOCAB
@@ -671,10 +714,128 @@ Lalts_done:
     adr_of  x9, _g_cancel
     ldr     w9, [x9]
     cbnz    w9, Lcancel
+#ifdef DRAFT_MAX
+    ldr     x9, [x28, #S_DLEFT]
+    cbz     x9, Ldraft_find
+    sub     x9, x9, #1
+    str     x9, [x28, #S_DLEFT]
+    ldr     x10, [x28, #S_DPTR]
+    ldrsw   x11, [x10], #4
+    str     x10, [x28, #S_DPTR]
+    cmp     x11, x20
+    b.ne    Ldraft_miss
+    ldr     x10, [x28, #S_LOGITS]
+    mov32   x11, (VOCAB * 4)
+    add     x10, x10, x11
+    str     x10, [x28, #S_LOGITS]
+    ldr     x10, [x28, #S_DACC]
+    add     x10, x10, #1
+    str     x10, [x28, #S_DACC]
+    mov     x10, #1
+    stp     xzr, x10, [x28, #S_DFAIL]
+    b       Lcached
+Ldraft_miss:
+    str     xzr, [x28, #S_DLEFT]
+    ldp     x9, x10, [x28, #S_DFAIL]
+    cbnz    x10, Ldraft_find
+    cmp     x9, #DRAFT_FAIL_MAX
+    cinc    x9, x9, lo
+    str     x9, [x28, #S_DFAIL]
+    mov     x10, #DRAFT_BACKOFF
+    lsl     x10, x10, x9
+    str     x10, [x28, #S_DSKIP]
+Ldraft_find:
+    ldr     x9, [x28, #S_DBASE]
+    cbz     x9, Lsingle
+    ldr     x9, [x28, #S_MASKED]
+    cbnz    x9, Lsingle
+    ldr     x9, [x28, #S_DSKIP]
+    cbz     x9, Ldraft_scan
+    sub     x9, x9, #1
+    str     x9, [x28, #S_DSKIP]
+    b       Lsingle
+Ldraft_scan:
+    ldr     x9, [x28, #S_MAX]
+    ldr     x10, [x28, #S_GEN]
+    sub     x9, x9, x10
+    sub     x9, x9, #1
+    sub     x10, x23, x8
+    cmp     x9, x10
+    csel    x9, x9, x10, lo
+    mov     x10, #DRAFT_MAX
+    cmp     x9, x10
+    csel    x12, x9, x10, lo
+    cbz     x12, Lsingle
+    mov     x13, #(DRAFT_MIN_MATCH - 1)
+    mov     x14, #0
+    add     x16, x26, x8, lsl #2
+    sub     x15, x8, #1
+Ldraft_end:
+    cbz     x15, Ldraft_pick
+    mov     x9, #0
+    add     x17, x26, x15, lsl #2
+Ldraft_cmp:
+    cmp     x9, x15
+    b.hs    Ldraft_len
+    cmp     x9, #DRAFT_MAX_MATCH
+    b.hs    Ldraft_len
+    mvn     x10, x9
+    ldr     w11, [x17, x10, lsl #2]
+    ldr     w10, [x16, x10, lsl #2]
+    cmp     w10, w11
+    b.ne    Ldraft_len
+    add     x9, x9, #1
+    b       Ldraft_cmp
+Ldraft_len:
+    cmp     x9, x13
+    b.ls    Ldraft_prev
+    mov     x13, x9
+    mov     x14, x15
+    cmp     x9, #DRAFT_MAX_MATCH
+    b.hs    Ldraft_pick
+Ldraft_prev:
+    sub     x15, x15, #1
+    b       Ldraft_end
+Ldraft_pick:
+    cbz     x14, Lsingle
+    sub     x9, x8, x14
+    cmp     x12, x9
+    csel    x12, x12, x9, lo
+    adr_of  x10, dblk
+    str     w20, [x10]
+    add     x11, x26, x14, lsl #2
+    mov     x9, #0
+Ldraft_copy:
+    ldr     w15, [x11, x9, lsl #2]
+    add     x9, x9, #1
+    str     w15, [x10, x9, lsl #2]
+    cmp     x9, x12
+    b.lo    Ldraft_copy
+    add     x11, x10, #4
+    stp     x12, x11, [x28, #S_DLEFT]
+    str     xzr, [x28, #S_DHIT]
+    ldr     x9, [x28, #S_DSENT]
+    add     x9, x9, x12
+    str     x9, [x28, #S_DSENT]
+    ldr     x9, [x28, #S_DBASE]
+    str     x9, [x28, #S_LOGITS]
+    mov     x0, x10
+    add     x1, x12, #1
+    sub     x2, x8, #1
+    mov     x3, #2
+    bl      _model_forward_block
+    b       Lcached
+Lsingle:
+    ldr     x9, [x27, #CTX_LOGITS]
+    str     x9, [x28, #S_LOGITS]
+#endif
     mov     x0, x20
     sub     x1, x8, #1
     mov     x2, #1
     bl      _model_forward
+#ifdef DRAFT_MAX
+Lcached:
+#endif
     ldr     x8, [x28, #S_KEPT_N]
     str     x8, [x28, #S_CACHE_N]
     b       Ldecode
@@ -714,6 +875,14 @@ Lend:
     stp     x10, x11, [sp, #32]
     ofmt    fmt_e
     bl      oflush
+#ifdef DRAFT_MAX
+    ldp     x9, x8, [x28, #S_DSENT]
+    cbz     x9, Lreq
+    stp     x8, x9, [sp]
+    mov     w0, #FD_STDERR
+    adr_of  x1, fmt_draft
+    bl      _dprintf
+#endif
     b       Lreq
 
 Lbad:

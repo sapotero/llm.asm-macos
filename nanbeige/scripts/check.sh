@@ -40,6 +40,8 @@ N=03 step forward-03 forward
 step greedy-01 greedy 01
 step greedy-02 greedy 02
 step greedy-03 greedy 03
+step drafts node tests/draft_test.mjs
+grep -h differ "$log/drafts"
 
 if [ -n "$failed" ]; then
   echo "check failed:$failed"

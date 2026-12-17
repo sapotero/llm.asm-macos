@@ -28,8 +28,11 @@ bench: build/bench_mv build/bench_attn
 	build/bench_mv 32
 	build/bench_mv 64 1487
 	build/bench_mv 32 1487
+	build/bench_mv 64 8 q
 	build/bench_attn 370
 	build/bench_attn 10403
+	build/bench_attn 10403 8
+	build/bench_attn 10403 2048
 
 build/bench_%: tests/bench_%.c build/gpu.o
 	$(CC) $(CFLAGS) -framework Metal -framework Foundation -lobjc -o $@ $< build/gpu.o

@@ -470,18 +470,22 @@ static inline void mma(thread float2 &d, float2 a, float2 b) {
     d = te(md);
 }
 
-static inline void qtile(threadgroup half *qs, device const float *q, uint t) {
+template <typename T>
+static inline void qtile(threadgroup T *qs, device const float *q, uint t) {
     device const float4 *s = (device const float4 *)(q + t % 4 * 32);
-    threadgroup half4 *d = (threadgroup half4 *)(qs + t / 4 * LQ + t % 4 * 32);
-    for (uint i = 0; i < 8; i++) d[i] = half4(clamp(s[i], -HALF_MAX, HALF_MAX));
+    threadgroup vec<T, 4> *d = (threadgroup vec<T, 4> *)(qs + t / 4 * LQ + t % 4 * 32);
+    float lim = sizeof(T) == 2 ? HALF_MAX : FLT_MAX;
+    for (uint i = 0; i < 8; i++) d[i] = vec<T, 4>(clamp(s[i], -lim, lim));
 }
 
-static inline void keys(threadgroup const half *qs, threadgroup half *kv, device const half *k, device const half *v, uint t, uint sg,
+template <typename T>
+static inline void keys(threadgroup const T *qs, threadgroup half *kv, device const half *k, device const half *v, uint t, uint sg,
                         uint lane, uint col, uint pos, thread float2 *ot, thread float &mx, thread float &sum) {
     uint sm = (lane / 4 & 4) + (lane / 2) % 4, sn = (lane / 4 & 2) * 2 + lane % 2 * 2;
     threadgroup half *kd = kv + t % 8 * 16 * LK + t / 8;
     threadgroup half4 *vd = (threadgroup half4 *)(kv + t / 8 * LQ + t % 8 * 16);
-    threadgroup const half *qp = qs + (sg * 8 + sm) * LQ + sn, *kp = kv + sm * LK + sn, *vp = kv + sm * LQ + sn;
+    threadgroup const T *qp = qs + (sg * 8 + sm) * LQ + sn;
+    threadgroup const half *kp = kv + sm * LK + sn, *vp = kv + sm * LQ + sn;
     threadgroup_barrier(mem_flags::mem_threadgroup);
     for (uint i = 0; i < 4; i++) {
         half4 x = ((device const half4 *)(k + t % 8 * 16))[i];
@@ -491,7 +495,7 @@ static inline void keys(threadgroup const half *qs, threadgroup half *kv, device
     threadgroup_barrier(mem_flags::mem_threadgroup);
     for (uint d = 0; d < 16; d++) {
         simdgroup_barrier(mem_flags::mem_none);
-        float2 qt = float2(*(threadgroup const half2 *)(qp + d * 8));
+        float2 qt = float2(*(threadgroup const vec<T, 2> *)(qp + d * 8));
         float2 k0 = float2(*(threadgroup const half2 *)(kp + d * 8 * LK)), k1 = float2(*(threadgroup const half2 *)(kp + d * 8 * LK + 8));
         simdgroup_barrier(mem_flags::mem_none);
         mma(st[0], qt, k0);
@@ -556,7 +560,7 @@ kernel void ar(device const float *Q [[buffer(0)]], device const half *KC [[buff
                device float *P [[buffer(3)]], device float *SM [[buffer(4)]], constant AR &a [[buffer(5)]],
                uint2 tg [[threadgroup_position_in_grid]], uint t [[thread_index_in_threadgroup]], uint sg [[simdgroup_index_in_threadgroup]],
                uint lane [[thread_index_in_simdgroup]]) {
-    threadgroup half qs[PQ * LQ];
+    threadgroup float qs[PQ * LQ];
     threadgroup half kv[LK * HD];
     uint nr = HG * a.n, rbs = (nr + PQ - 1) / PQ, sp = tg.x / rbs, r0 = tg.x % rbs * PQ, kl = a.L + a.n, kn = (kl + PK - 1) / PK;
     uint row = r0 + sg * 8 + (lane / 4 & 4) + (lane / 2) % 4, sn = (lane / 4 & 2) * 2 + lane % 2 * 2, lr = min(r0 + t / 4, nr - 1);
