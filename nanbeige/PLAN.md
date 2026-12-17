@@ -45,16 +45,19 @@ One engine for every model. Shared code moves out of `flint/` before the Nanbeig
 
 ## Next
 
-Measured 2026-12-15, High Power, after `9af5f5c`. Prompt prefix reuse between requests works (a repeated 2508-token chat returns `cached_tokens` 2508 in 0.8 s).
+Measured 2026-12-17, High Power, with a browser running on the machine; mlx-lm numbers are from 2026-12-15. Prompt prefix reuse between requests works (a repeated 2508-token chat returns `cached_tokens` 2508 in 0.8 s).
 
-- Decode: 12.1 tok/s (82 ms/token) at 370 tokens, 5.88 tok/s (170 ms/token) at 10403 tokens; mlx-lm 12.75 tok/s at 400 tokens, 9.14 tok/s (109 ms/token) at 17374 tokens.
-- Prompt: 85 tok/s at 370 tokens, 75.8 tok/s at 10403; mlx-lm 85 tok/s at 17374.
-- opencode `calc.py` task: 313 s, mlx-lm 201 s, both 4 turns.
+- Decode: 12.5 tok/s at 370 tokens, 11.3 tok/s (87 ms/token) at 10403 tokens; mlx-lm 12.75 tok/s at 400 tokens, 9.14 tok/s (109 ms/token) at 17374 tokens.
+- Prompt: 93.9 tok/s at 370 tokens, 83.7 tok/s at 10403; mlx-lm 85 tok/s at 17374.
+- opencode `calc.py` task, before the two jobs below: 313 s, mlx-lm 201 s, both 4 turns.
+
+Done:
+
+- Single-token attention over a long cache: the two-pass `as` and `aj` kernels, each K and V row read once for the 7 query heads of a group. Decode at 10403 tokens went from 5.86 to 11.31 tok/s.
+- Prompt matmul with 16-bit tiles for group 64 (`mh`, half weight tile, bfloat16 activation tile, float accumulation): 6.5 TFLOPS against 5.7, prompt 85.5 to 94.8 tok/s at 1487 tokens. Flint keeps the exact `mm` kernel.
 
 Jobs, in order:
 
-1. Single-token attention over a long cache. At 10403 tokens decode spends about 88 ms per token more than at 370, while the cache read is 2.2 GB (about 9 ms at 240 GB/s). Split each head's sequence across threadgroups and merge the partial softmax results, with wide fp16 loads. Target: 10 tok/s or more at 10k tokens.
-2. Prompt attention at long context, the same kernel family: prompt speed falls from 88 to 76 tok/s between 1.5k and 10k tokens; measure its share at 10k and fix it with job 1.
-3. Small prompt blocks: blocks of 2 to 31 tokens run on the CPU because `ms` rejects `down_proj` (in_dim 22016 > 8192). Lift the limit so every block of a turn stays on the GPU.
-4. Prompt matmul in half precision for group 64 only: a half weight tile with float accumulation measured 6.5 TFLOPS against 5.8 for the exact kernel (about 97 tok/s); it fails Flint's 1e-4 bound, so Flint keeps the exact kernel.
-5. Prompt-lookup speculative decoding (drafts from n-grams already in the context, verified in one GPU block); needs job 3.
+1. Prompt attention at long context: 21.7 s of a 123.5 s prompt at 10403 tokens, which is 3.7 TFLOPS; 14 s would need 5.8 TFLOPS, and `mh` reaches 6.5 on a plain matrix product. Measured on the trial kernel (README, Numbers): more than about 14 simdgroup matrices live in a thread costs a factor of 2 (8 query matrices kept in registers: 4.25 to 2.21 TFLOPS), so the 16 output matrices of a 128-wide head have to be split over two simdgroups, which then exchange partial scores through threadgroup memory and a third barrier per key block; 16 keys per block instead of 32 gave 2.91 TFLOPS and 896 threads per threadgroup gave 3.6 to 3.7; the K and V tile reads from device memory are 25 ms of 130 ms per dispatch, and the 32 KB of threadgroup memory rule out both larger key blocks and more tokens per tile. The gain over `attn` disappeared under sustained load.
+2. Small prompt blocks: blocks of 2 to 31 tokens run on the CPU because `ms` rejects `down_proj` (in_dim 22016 > 8192). Lift the limit so every block of a turn stays on the GPU.
+3. Prompt-lookup speculative decoding (drafts from n-grams already in the context, verified in one GPU block); needs job 2.

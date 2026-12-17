@@ -12,6 +12,7 @@ void gpu_barrier(void);
 void gpu_commit_wait(void);
 int gpu_matmul4(const uint8_t *w, const uint16_t *s, const uint16_t *b, const float *x, long xs, float *out, long os, long rows, long in_dim, long nb);
 int gpu_matmul4_64(const uint8_t *w, const uint16_t *s, const uint16_t *b, const float *x, long xs, float *out, long os, long rows, long in_dim, long nb);
+int gpu_matmul4_64h(const uint8_t *w, const uint16_t *s, const uint16_t *b, const float *x, long xs, float *out, long os, long rows, long in_dim, long nb);
 
 #define WPOOL (1L << 30)
 #define MAXD 22016
@@ -36,8 +37,8 @@ static double now(void) {
 }
 
 int main(int argc, char **argv) {
-    long gs = argc > 1 ? atol(argv[1]) : 64, nb = argc > 2 ? atol(argv[2]) : 1;
-    int (*mm)(const uint8_t *, const uint16_t *, const uint16_t *, const float *, long, float *, long, long, long, long) = gs == 32 ? gpu_matmul4 : gpu_matmul4_64;
+    long gs = argc > 1 ? atol(argv[1]) : 64, nb = argc > 2 ? atol(argv[2]) : 1, h = argc > 3;
+    int (*mm)(const uint8_t *, const uint16_t *, const uint16_t *, const float *, long, float *, long, long, long, long) = gs == 32 ? gpu_matmul4 : h ? gpu_matmul4_64h : gpu_matmul4_64;
     long sp = WPOOL * 4 / gs, total = WPOOL + 2 * sp + 3 * nb * MAXD * 4;
     uint8_t *pool = mmap(0, total, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
     uint8_t *W = pool;
@@ -45,7 +46,7 @@ int main(int argc, char **argv) {
     float *X = (float *)(pool + WPOOL + 2 * sp), *O = X + nb * MAXD;
     for (long i = 0; i < WPOOL / 8; i++) ((uint64_t *)W)[i] = rnd();
     for (long i = 0; i < sp / 2; i++) S[i] = tobf(uni(0.002f, 0.02f)), B[i] = tobf(uni(-0.1f, 0.1f));
-    for (long i = 0; i < nb * MAXD; i++) X[i] = uni(-1, 1);
+    for (long i = 0; i < nb * MAXD; i++) X[i] = uni(-1, 1) * (i % 61 ? 1 : 1e6f);
     if (gpu_init(0, 0, 0, pool, pool + total)) return 1;
     static const struct { const char *name; long in_dim, rows[3]; } sh[] = {
         {"qkv 7168->7168+2x1024", 7168, {7168, 1024, 1024}}, {"o 7168->7168", 7168, {7168}}, {"gate_up 7168->2x22016", 7168, {22016, 22016}},
@@ -66,7 +67,7 @@ int main(int argc, char **argv) {
                 double q = (W[r * in / 2 + i / 2] >> (i % 2 * 4)) & 15, t = (bf(S[r * ng + i / gs]) * q + bf(B[r * ng + i / gs])) * X[n * in + i];
                 ref += t, mag += fabs(t);
             }
-            if (fabs(O[n * rows + r] - ref) > 1e-5 * mag + 1e-6) {
+            if (fabs(O[n * rows + r] - ref) > (h ? 2.2e-3 : 1e-5) * mag + 1e-6) {
                 printf("FAIL %s token %ld row %ld: %g vs %g\n", sh[k].name, n, r, O[n * rows + r], ref);
                 return 1;
             }
@@ -87,7 +88,7 @@ int main(int argc, char **argv) {
             if (run && t < best) best = t;
         }
         if (nb > 1)
-            printf("gs %ld nb %ld %-22s %8.1f us %6.2f TFLOPS\n", gs, nb, sh[k].name, best / iters * 1e6, flops * iters / best * 1e-12);
+            printf("gs %ld%s nb %ld %-22s %8.1f us %6.2f TFLOPS\n", gs, h ? "h" : "", nb, sh[k].name, best / iters * 1e6, flops * iters / best * 1e-12);
         else
             printf("gs %ld %-22s %6.1f us %6.1f GB/s\n", gs, sh[k].name, best / iters * 1e6, bytes * iters / best * 1e-9);
     }

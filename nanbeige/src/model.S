@@ -778,7 +778,7 @@ Lblen_cpu:
     mov     x7, #\rows
     mov     x8, #\indim
     stp     x8, x22, [sp]
-    bl      _gpu_matmul4_64
+    bl      _gpu_matmul4_64h
     cbnz    w0, gpu_fail
 .endm
 

@@ -11,6 +11,7 @@ struct P {
 };
 
 static inline float bf(ushort h) { return as_type<float>(uint(h) << 16); }
+static inline thread float2 &te(thread simdgroup_float8x8 &m) { return reinterpret_cast<thread float2 &>(m.thread_elements()); }
 
 template <bool F, uint NI, uint K = 64, uint L = LD>
 static inline void tile(thread simdgroup_float8x8 (&pm)[NI][4], threadgroup const float *xt, threadgroup const float *wt, uint ni) {
@@ -66,6 +67,53 @@ kernel void mm(device const uint2 *W [[buffer(0)]], device const ushort *S [[buf
         uint n = n0 + sn + i * 8 + fm;
         if (n < p.nb)
             for (uint j = 0; j < 4; j++) *(device float2 *)(O + ulong(n) * p.os + r0 + sr + j * 8 + fn) = reinterpret_cast<thread float2 &>(pm[i][j].thread_elements());
+    }
+}
+
+kernel void mh(device const uint2 *W [[buffer(0)]], device const ushort *S [[buffer(1)]], device const ushort *B [[buffer(2)]],
+               device const float *X [[buffer(3)]], device float *O [[buffer(4)]], constant P &p [[buffer(5)]],
+               uint2 tg [[threadgroup_position_in_grid]], uint t [[thread_index_in_threadgroup]],
+               uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
+    constexpr uint NI = BN / 16;
+    threadgroup half wt[32 * LD];
+    threadgroup bfloat xt[BN * MK];
+    uint G = p.in_dim / 32, r0 = tg.x * BM, n0 = tg.y * BN;
+    uint wr = t / 2, wh = t % 2, xi = t / 4, xq = t % 4;
+    ulong row = min(r0 + wr, p.rows - 1);
+    device const uint2 *wp = W + row * G * 2 + wh;
+    device const ushort *s = S + row * (G / 2), *b = B + row * (G / 2);
+    device const float4 *xp = (device const float4 *)(X + ulong(min(n0 + xi, p.nb - 1)) * p.xs) + xq * 2;
+    threadgroup half *wd = wt + wh * 16 * LD + wr;
+    threadgroup bfloat4 *xd = (threadgroup bfloat4 *)(xt + xi * MK + xq * 8);
+    uint sn = sg / 2 * (BN / 2), sr = sg % 2 * 32, qd = lane / 4;
+    uint fm = (qd & 4) + (lane / 2) % 4, fn = (qd & 2) * 2 + lane % 2 * 2;
+    simdgroup_float8x8 pm[NI][4];
+    for (uint i = 0; i < NI; i++)
+        for (uint j = 0; j < 4; j++) pm[i][j] = make_filled_simdgroup_matrix<float, 8, 8>(0.0f);
+    for (uint g = 0; g < G; g++) {
+        uint2 v = wp[g * 2];
+        half sc = half(bf(s[g / 2])), bi = half(bf(b[g / 2]));
+        for (uint k = 0; k < 2; k++) {
+            uint u = v[k];
+            for (uint c = 0; c < 8; c++) wd[(k * 8 + c) * LD] = half((u >> (4 * c)) & 15) * sc + bi;
+        }
+        for (uint k = 0; k < 2; k++) xd[k] = bfloat4(xp[g * 8 + k]);
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        for (uint k = 0; k < 32; k += 8) {
+            simdgroup_half8x8 mw[4];
+            for (uint j = 0; j < 4; j++) simdgroup_load(mw[j], wt + k * LD + sr + j * 8, LD);
+            for (uint i = 0; i < NI; i++) {
+                simdgroup_float8x8 mx;
+                te(mx) = float2(*(threadgroup bfloat2 *)(xt + (sn + i * 8 + fm) * MK + k + fn));
+                for (uint j = 0; j < 4; j++) simdgroup_multiply_accumulate(pm[i][j], mx, mw[j], pm[i][j]);
+            }
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+    }
+    for (uint i = 0; i < NI; i++) {
+        uint n = n0 + sn + i * 8 + fm;
+        if (n < p.nb)
+            for (uint j = 0; j < 4; j++) *(device float2 *)(O + ulong(n) * p.os + r0 + sr + j * 8 + fn) = te(pm[i][j]);
     }
 }
 

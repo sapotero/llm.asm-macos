@@ -38,20 +38,21 @@
 #define G_SM 72
 #define G_AS 80
 #define G_AJ 88
-#define G_CB 96
-#define G_ENC 104
-#define G_POOL 112
-#define G_NBUF 120
-#define G_SEL 128
-#define G_RSET 328
-#define G_BUFS 336
+#define G_MH 96
+#define G_CB 104
+#define G_ENC 112
+#define G_POOL 120
+#define G_NBUF 128
+#define G_SEL 136
+#define G_RSET 336
+#define G_BUFS 344
 #define BUF_ENTRY 24
 #define MAX_BUFS 64
 #define G_SIZE (G_BUFS + BUF_ENTRY * MAX_BUFS)
 
 #define MV_MAX_BATCH 1
 #define MS_MAX_BATCH 16
-#define N_KERNELS 10
+#define N_KERNELS 11
 #define DISPATCH_CONCURRENT 1
 #define PROT_RW 3
 #define MAP_ANON_PRIVATE 0x1002
@@ -102,6 +103,7 @@ kernel_names:
     .asciz  "sm"
     .asciz  "as"
     .asciz  "aj"
+    .asciz  "mh"
 metal_src:
     .incbin "gpu.metal"
     .byte   0
@@ -484,16 +486,25 @@ _gpu_router:
     mov     x22, #24
     b       Lenc
 
+    .globl  _gpu_matmul4_64h
+    .p2align 2
+_gpu_matmul4_64h:
+    mov     w9, #64
+    mov     x10, #G_MH
+    b       Lmm_group
+
     .globl  _gpu_matmul4_64
     .p2align 2
 _gpu_matmul4_64:
     mov     w9, #64
+    mov     x10, #G_MM
     b       Lmm_group
 
     .globl  _gpu_matmul4
     .p2align 2
 _gpu_matmul4:
     mov     w9, #GROUP
+    mov     x10, #G_MM
 Lmm_group:
     enc_enter
     stp     x0, x1, [sp, #MM_ARGS]
@@ -527,7 +538,7 @@ Lmm_group:
     stp     x8, x9, [sp, #MM_GRID]
     mov     x8, #128
     str     x8, [sp, #MM_THREADS]
-    ldr     x2, [x19, #G_MM]
+    ldr     x2, [x19, x10]
     b       Lmm_pso
 Lmm_mv:
     mov     w0, #1

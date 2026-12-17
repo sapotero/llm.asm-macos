@@ -33,20 +33,29 @@ make serve
 
 The fixtures come from MLX: `uvx --from mlx-lm python -I tools/mlxref.py models/nanbeige-4.3-33b tests/fixtures/gen/01.ids ...` writes `NN.logits` (fp32 logits after the prompt) and `NN.greedy` (32 greedy ids) next to each `NN.ids`. The prompts are ChatML user turns tokenized by this engine: a short question (18 tokens), `tests/fixtures/prompts/short.txt` (370 tokens) and the first 40 lines of `tests/fixtures/prompts/long.txt` (1487 tokens).
 
-Agreement with MLX: logit cosine 0.999858 (01, CPU), 0.999976 (02, GPU), 0.999966 (03, GPU); largest absolute logit difference 1.11, 0.54, 0.65; greedy ids equal over all 32 tokens on 01 and 03, over the first 28 on 02.
+Agreement with MLX: logit cosine 0.999858 (01, CPU), 0.999969 (02, GPU), 0.999962 (03, GPU); largest absolute logit difference 1.11, 0.65, 0.69; greedy ids equal over all 32 tokens on the three fixtures.
 
 ## Numbers
 
-Apple M4 Pro, 48 GB, measured 2026-12-15 in High Power mode (`pmset` `powermode 2`), 10 threads. Single-token decode encodes all 52 layers, the last residual add, the final norm and lm_head into one command buffer (one commit and wait per token); the CPU only samples from the logits.
+Apple M4 Pro, 48 GB, High Power mode (`pmset` `powermode 2`), 10 threads. Single-token decode encodes all 52 layers, the last residual add, the final norm and lm_head into one command buffer (one commit and wait per token); the CPU only samples from the logits.
 
-`build/asm-llm --tokens "$(cat tests/fixtures/gen/NN.ids)" -n 64 --temp 0`, best of 3:
+`build/asm-llm --tokens "$(cat tests/fixtures/gen/NN.ids)" -n 64 --temp 0`, measured 2026-12-17 with a browser running on the machine, alternating with the binary of the commit before the `as`, `aj` and `mh` kernels (in brackets), best of 3:
 
-- 370-token prompt: prefill 370 tok in 4238 ms (87.31 tok/s), decode 64 tok 12.48 tok/s; peak resident set 18.85 GB, peak footprint 0.31 GB
-- 1487-token prompt: prefill 1487 tok in 16895 ms (88.01 tok/s), decode 64 tok 11.15 tok/s; peak resident set 19.40 GB, peak footprint 0.87 GB
+- 370-token prompt: prefill 370 tok in 3940 ms (93.90 tok/s), decode 64 tok 12.48 tok/s (84.77 and 12.11)
+- 1487-token prompt: prefill 1487 tok in 15693 ms (94.75 tok/s), decode 64 tok 12.72 tok/s (85.46 and 10.77); peak resident set 19.40 GB, peak footprint 0.87 GB
+- 10403-token prompt, `-c 16384`, one run: prefill 10403 tok in 124325 ms (83.68 tok/s), decode 64 tok 11.31 tok/s (72.47 and 5.86)
+
+Earlier the same day on a quieter machine, one run each: 1487-token prefill 99.49 tok/s (88.95), 10403-token decode 11.52 tok/s (5.94). The 64 greedy ids are the same as before on the 1487-token and 10403-token prompts; on the 370-token prompt they differ from id 29 on, where the previous binary left the MLX greedy ids and this one follows them through all 32 of the fixture.
 
 One decode token (`build/forward_driver` on a 1-token prompt) takes about 80 ms: 1 ms to encode, the rest waiting on the GPU. Moving lm_head (3.4 ms/token on the CPU at 194 GB/s) into the decode command buffer raised decode, alternating old and new binaries, best of 3, from 12.11 to 12.48 tok/s on the 370-token prompt and from 10.96 to 11.15 tok/s on the 1487-token prompt.
 
-The 1487-token prefill (`build/forward_driver models/nanbeige-4.3-33b tests/fixtures 03`) spends on the GPU: gate_up 8646 ms, down 4407, qkv 1824, o 1392, attention 514 (before the `mm` change below: 9533, 4870, 2027, 1547, 511).
+Single-token attention runs as two kernels. `as` cuts the keys of each KV head into blocks (keys / 16, at least 4, at most 32); one simdgroup per block reads each K and V row once for the 7 query heads of the group and writes a partial output, sum and maximum per head. `aj` merges the blocks per query head. One layer on a random cache with a CPU reference check (`../lib/build/bench_attn KEYS`), microseconds: 17.6 at 370 keys, 39.5 at 1487, 234 at 10403, 360 at 16384, 1381 at 65536, against 72, 269, 1795, 2813 and 11096 for the `attn` kernel. At 10403 keys 16 blocks take 374, 32 take 234, 64 take 248, 128 take 287 and 256 take 341; 32 is also the fastest count at 1487, 16384 and 65536 keys.
+
+A 10403-token prefill (`build/forward_driver` with context 16384) takes 123.5 s and spends on the GPU: gate_up 53051 ms, down 27221, attention 21711, qkv 11180, o 8594 (135.3 s with the `mm` kernel: 59513, 30212, 21677, 12541, 9656). A 1487-token prefill with the `mm` kernel spent gate_up 8646 ms, down 4407, qkv 1824, o 1392, attention 514.
+
+The `mh` kernel carries the prompt matrix products of this model (`_gpu_matmul4_64h`, group 64 only). It has the layout of `mm` with 16-bit tiles and float accumulation: the weight tile in half precision, stored transposed, and the activation tile in bfloat16, which has the range of float. `../lib/build/bench_mv 64 1487 h`, TFLOPS: qkv 6.53, o 6.51, gate_up 6.53, down 6.48, against 5.73, 5.74, 5.62, 5.59 for `mm` in the same session. On o, a bfloat16 weight tile measured 6.36, 64 inputs per step 5.23, 16 inputs per step 6.09, and 64-token tiles with 16 accumulators per simdgroup 5.78. The bench input holds values of 1e6; the result is checked against the bfloat16 rounding bound (2.2e-3 of the sum of magnitudes).
+
+A replacement for the prompt `attn` kernel (8 tokens by 7 heads per threadgroup, the head dimension split over two simdgroups, K and V tiles of 32 keys in threadgroup memory, softmax in registers) measured 4.25 TFLOPS against 3.78 at 2048 tokens over 8355 cached on a cool machine and 3.5 against 3.5 under sustained load; it was not kept.
 
 The `mm` kernel (prompt 4-bit matrix product, 64 rows by 32 tokens per threadgroup, 32 inputs per step with the weights dequantized to float in threadgroup memory) on random weights, `make -C ../lib bench`, 1487 tokens, best of 3, TFLOPS at group 64: qkv 5.79, o 5.76, gate_up 5.77, down 5.67 (5.20, 5.17, 5.18, 5.15 with the previous kernel, which kept integer weights in half precision and applied scales per 32 inputs from a second accumulator); at group 32 the same within 2%. A half-precision weight tile (dequantized `q*s+b`) reached 6.5 TFLOPS but misses the 1e-4 error bound of Flint `gputest` on down_proj (1.5e-4), and a half-precision activation tile overflows on the x1e6 input test; neither was kept.
 
