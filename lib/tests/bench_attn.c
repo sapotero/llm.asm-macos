@@ -12,6 +12,7 @@ void gpu_commit_wait(void);
 int gpu_attn(const float *q, const void *kb, const void *vb, const void *kc, const void *vc, float *o, const void *args, long groups);
 int gpu_attn_split(void *const *bufs, const void *args, long groups);
 int gpu_attn_join(void *const *bufs, const void *args, long groups);
+int gpu_attn_prompt(void *const *bufs, const void *args, long blocks, long heads);
 
 #define NK 8
 #define HG 7
@@ -40,7 +41,7 @@ static double now(void) {
 static f16 *KC, *VC;
 static long ctx;
 
-static int check(const char *name, const float *q, const float *o, long h, long keys) {
+static int check(const char *name, const float *q, const float *o, long h, long keys, double tol) {
     static double ref[HD];
     const f16 *k = KC + h / HG * ctx * HD, *v = VC + h / HG * ctx * HD;
     double m = -1e30, l = 0, err = 0;
@@ -53,23 +54,45 @@ static int check(const char *name, const float *q, const float *o, long h, long 
         for (long d = 0; d < HD; d++) ref[d] = ref[d] * f + e * (double)v[j * HD + d];
     }
     for (long d = 0; d < HD; d++) err = fmax(err, fabs(o[h * HD + d] - ref[d] / l));
-    if (err < 1e-4) return 0;
+    if (err < tol) return 0;
     printf("FAIL %s head %ld keys %ld: error %g\n", name, h, keys, err);
     return 1;
 }
 
 int main(int argc, char **argv) {
     ctx = argc > 1 ? atol(argv[1]) : 10403;
-    long L = ctx - 1, kvb = NK * ctx * HD * 2, total = 2 * kvb + (MAXNB + 19) * QD * 4L;
+    long n = argc > 2 ? atol(argv[2]) : 1, L = ctx - n, kvb = NK * ctx * HD * 2, total = 2 * kvb + (MAXNB + 16 + 3 * n) * QD * 4L;
+    double secs = argc > 3 ? atof(argv[3]) : 0;
     uint8_t *pool = mmap(0, total, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
     KC = (f16 *)pool, VC = (f16 *)(pool + kvb);
-    float *Q = (float *)(pool + 2 * kvb), *O = Q + QD, *R = O + QD, *P = R + QD, *SM = P + MAXNB * QD;
+    float *Q = (float *)(pool + 2 * kvb), *O = Q + n * QD, *R = O + n * QD, *P = R + n * QD, *SM = P + MAXNB * QD;
     for (long i = 0; i < NK * ctx * HD; i++) KC[i] = uni(-2, 2), VC[i] = uni(-2, 2);
-    for (long i = 0; i < QD; i++) Q[i] = uni(-0.3f, 0.3f);
+    for (long i = 0; i < n * QD; i++) Q[i] = uni(-0.3f, 0.3f);
     if (gpu_init(0, 0, 0, pool, pool + total)) return 1;
-    struct { uint32_t n, L, win, ks, cs, hg, pad[2]; float sink[64]; } a = {1, L, 0, ctx * HD, ctx * HD, HG, {0, 0}, {0}};
+    struct { uint32_t n, L, win, ks, cs, hg, pad[2]; float sink[64]; } a = {n, L, 0, ctx * HD, ctx * HD, HG, {0, 0}, {0}};
     for (int i = 0; i < 64; i++) a.sink[i] = -INFINITY;
     static const long heads[] = {0, 13, 30, NH - 1};
+    for (int mode = 0; mode < 2 && n > 1; mode++) {
+        uint32_t ap[] = {n, L, ctx * HD, HG};
+        void *pb[] = {Q, KC, VC, O};
+        double best = 1e9, t0 = now();
+        long runs = 0;
+        do {
+            double t = now();
+            gpu_begin();
+            if (mode ? gpu_attn_prompt(pb, ap, (n + 31) / 32, NH) : gpu_attn(Q, KC + L * HD, VC + L * HD, KC, VC, R, &a, NK)) return 1;
+            gpu_commit_wait();
+            t = now() - t;
+            if (runs++ && t < best) best = t;
+        } while (runs < 4 || now() - t0 < secs);
+        double mean = (now() - t0) / runs;
+        for (int c = 0; c < 12; c++) {
+            long tok = c / 4 * (n - 1) / 2;
+            if (check(mode ? "ap" : "attn", Q + tok * QD, (mode ? O : R) + tok * QD, heads[c % 4], L + tok + 1, mode ? 1e-3 : 1e-4)) return 1;
+        }
+        printf("keys %ld queries %ld %-4s best %.1f ms, mean %.1f ms over %ld runs\n", ctx, n, mode ? "ap" : "attn", best * 1e3, mean * 1e3, runs);
+    }
+    if (n > 1) return 0;
     for (int mode = 0; mode < 8; mode++) {
         long nb = 2L << mode, iters = 1 + 2000000000 / (ctx * NK * HD * 4);
         uint32_t as[] = {ctx, nb, ctx * HD, NK};
@@ -94,7 +117,7 @@ int main(int argc, char **argv) {
             if (run && t < best) best = t;
         }
         for (int c = 0; c < 4; c++)
-            if (check(mode ? "split" : "attn", Q, mode ? O : R, heads[c], ctx)) return 1;
+            if (check(mode ? "split" : "attn", Q, mode ? O : R, heads[c], ctx, 1e-4)) return 1;
         if (mode)
             printf("keys %ld split %4ld + join %7.1f us\n", ctx, nb, best / iters * 1e6);
         else

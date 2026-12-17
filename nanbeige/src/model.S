@@ -36,26 +36,21 @@
 #define GB_A 48
 #define GB_B 56
 #define GB_ROPE 64
-#define GB_KH 72
-#define GB_VH 80
-#define GB_BUFS 11
+#define GB_BUFS 9
 #define GB_ON 88
 #define GB_N 96
 #define GB_P 104
 #define GB_TOKENS 112
 #define GB_SILU 120
 #define GB_AP 144
-#define GB_SINKS (GB_AP + 32)
-#define GB_KA (GB_AP + ATTN_ARGS)
+#define GB_KA (GB_AP + 16)
 #define GB_SIZE (GB_KA + 64)
-#define GB_HEAD_STRIDE (GPU_MAX_BLOCK << KV_SLOT_SHIFT)
 
 #define GP_EMBED 0
 #define GP_NORM 1
 #define GP_QKV 2
 #define GP_QK 3
 #define GP_ATTN 4
-#define GP_STORE 5
 #define GP_O 6
 #define GP_FFN 7
 #define GP_GATE_UP 8
@@ -639,13 +634,6 @@ Lmgi_carve:
     b.lo    Lmgi_carve
     mov     x8, #1
     str     x8, [x20, #GB_ON]
-    mov32   w8, NEG_INF
-    add     x9, x20, #GB_SINKS
-    mov     x10, #(N_KV_HEADS * ATTN_GROUP_HEADS)
-Lmgi_sinks:
-    str     w8, [x9], #4
-    subs    x10, x10, #1
-    b.ne    Lmgi_sinks
     load_address x20, _g_ctx
     mov     x19, #0
 Lmgi_touch:
@@ -858,18 +846,21 @@ gb_qk_job:
     bl      scale_q
     mov     x23, #0
 Lgq_head:
-    mov     x24, #GB_HEAD_STRIDE
+    load_address x9, _g_ctx
+    ldr     x24, [x9, #CTX_KV_STRIDE]
     mul     x24, x24, x23
-    add     x24, x24, x21, lsl #KV_SLOT_SHIFT
+    ldr     x8, [x19, #GB_P]
+    add     x8, x8, x21
+    add     x24, x24, x8, lsl #KV_SLOT_SHIFT
     gtok    x0, GB_K, KV_DIM * 4
     add     x0, x0, x23, lsl #9
-    ldr     x1, [x19, #GB_KH]
+    ldr     x1, [x20, #LR_K_CACHE]
     add     x1, x1, x24
     mov     x2, #HEAD_DIM
     bl      _f32_to_f16
     gtok    x0, GB_V, KV_DIM * 4
     add     x0, x0, x23, lsl #9
-    ldr     x1, [x19, #GB_VH]
+    ldr     x1, [x20, #LR_V_CACHE]
     add     x1, x1, x24
     mov     x2, #HEAD_DIM
     bl      _f32_to_f16
@@ -882,23 +873,24 @@ Lgq_head:
 gb_attn:
     stp     x29, x30, [sp, #-16]!
     mov     x29, sp
-    add     x6, x19, #GB_AP
+    add     x0, x19, #GB_KA
+    ldr     x8, [x19, #GB_Q]
+    ldp     x9, x10, [x20, #LR_K_CACHE]
+    stp     x8, x9, [x0]
+    ldr     x11, [x19, #GB_ATT]
+    stp     x10, x11, [x0, #16]
+    add     x1, x19, #GB_AP
     ldr     x8, [x19, #GB_P]
-    stp     w22, w8, [x6]
+    stp     w22, w8, [x1]
     load_address x9, _g_ctx
     ldr     x9, [x9, #CTX_KV_STRIDE]
     lsr     x9, x9, #1
     mov     w10, #GROUP_HEADS
-    stp     w9, w10, [x6, #16]
-    ldr     x0, [x19, #GB_Q]
-    ldp     x3, x4, [x20, #LR_K_CACHE]
-    ldr     x5, [x19, #GB_ATT]
-    ldr     x1, [x19, #GB_KH]
-    ldr     x2, [x19, #GB_VH]
-    mov     x9, #(GB_HEAD_STRIDE / 2)
-    stp     wzr, w9, [x6, #8]
-    mov     x7, #N_KV_HEADS
-    bl      _gpu_attn
+    stp     w9, w10, [x1, #8]
+    add     x2, x22, #31
+    lsr     x2, x2, #5
+    mov     x3, #N_HEADS
+    bl      _gpu_attn_prompt
     cbnz    w0, gpu_fail
     ldp     x29, x30, [sp], #16
     ret
@@ -997,46 +989,6 @@ gb_sm:
     b       _gpu_silu
 
     .p2align 4
-gb_store_job:
-    job_enter
-    load_address x9, _g_ctx
-    ldr     x23, [x9, #CTX_KV_STRIDE]
-    job_loop Lgs
-    ldr     x8, [x19, #GB_P]
-    add     x10, x8, x21
-    lsl     x10, x10, #KV_SLOT_SHIFT
-    ldr     x12, [x20, #LR_K_CACHE]
-    add     x12, x12, x10
-    ldr     x13, [x20, #LR_V_CACHE]
-    add     x13, x13, x10
-    ldr     x14, [x19, #GB_KH]
-    add     x14, x14, x21, lsl #KV_SLOT_SHIFT
-    ldr     x15, [x19, #GB_VH]
-    add     x15, x15, x21, lsl #KV_SLOT_SHIFT
-    mov     x16, #GB_HEAD_STRIDE
-    mov     x9, #N_KV_HEADS
-Lput_head:
-    mov     x2, x14
-    mov     x3, x12
-    mov     x4, x15
-    mov     x5, x13
-    mov     x1, #(HEAD_DIM * 2 / 32)
-Lput_row:
-    ldp     q0, q1, [x2], #32
-    stp     q0, q1, [x3], #32
-    ldp     q2, q3, [x4], #32
-    stp     q2, q3, [x5], #32
-    subs    x1, x1, #1
-    b.ne    Lput_row
-    add     x12, x12, x23
-    add     x13, x13, x23
-    add     x14, x14, x16
-    add     x15, x15, x16
-    subs    x9, x9, #1
-    b.ne    Lput_head
-    job_next Lgs
-
-    .p2align 4
 gb_ffn_job:
     job_enter
     job_loop Lgf
@@ -1109,11 +1061,7 @@ Lg_layer:
     gwait   GP_ATTN
     bl      _gpu_begin
     gmm     LR_O_W, GB_ATT, Q_DIM, GB_H, DIM, DIM, Q_DIM
-    gcommit
-    mov     x1, x20
-    prun    gb_store_job, x22
-    gstamp  GP_STORE
-    gsync   GP_O
+    gwait   GP_O
     mov     x1, x20
     prun    gb_ffn_job, x22
     gstamp  GP_FFN
@@ -1228,7 +1176,7 @@ msg_gpu_nomem:
     .p2align 3
 gb_sizes:
     .quad   DIM * 4, DIM * 4, Q_DIM * 4, KV_DIM * 4, KV_DIM * 4, Q_DIM * 4
-    .quad   MLP_DIM * 4, MLP_DIM * 4, ROPE_HALF * 8, KV_DIM * 2, KV_DIM * 2
+    .quad   MLP_DIM * 4, MLP_DIM * 4, ROPE_HALF * 8
     .p2align 4
 no_sinks:
     .rept   ATTN_GROUP_HEADS

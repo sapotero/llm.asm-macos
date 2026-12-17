@@ -39,20 +39,21 @@
 #define G_AS 80
 #define G_AJ 88
 #define G_MH 96
-#define G_CB 104
-#define G_ENC 112
-#define G_POOL 120
-#define G_NBUF 128
-#define G_SEL 136
-#define G_RSET 336
-#define G_BUFS 344
+#define G_AP 104
+#define G_CB 112
+#define G_ENC 120
+#define G_POOL 128
+#define G_NBUF 136
+#define G_SEL 144
+#define G_RSET 344
+#define G_BUFS 352
 #define BUF_ENTRY 24
 #define MAX_BUFS 64
 #define G_SIZE (G_BUFS + BUF_ENTRY * MAX_BUFS)
 
 #define MV_MAX_BATCH 1
 #define MS_MAX_BATCH 16
-#define N_KERNELS 11
+#define N_KERNELS 12
 #define DISPATCH_CONCURRENT 1
 #define PROT_RW 3
 #define MAP_ANON_PRIVATE 0x1002
@@ -104,6 +105,7 @@ kernel_names:
     .asciz  "as"
     .asciz  "aj"
     .asciz  "mh"
+    .asciz  "ap"
 metal_src:
     .incbin "gpu.metal"
     .byte   0
@@ -672,6 +674,27 @@ Lkern_arg:
     b.ne    Lkern_arg
     ldr     x2, [x19, x6]
     b       Lenc
+
+    .globl  _gpu_attn_prompt
+    .p2align 2
+_gpu_attn_prompt:
+    mov     x7, x3
+    mov     x3, #128
+    mov     x4, #4
+    mov     x5, #16
+    mov     x6, #G_AP
+    enc_enter
+    load_address x19, gpu_state
+    mov     x20, x4
+    mov     x21, x1
+    mov     x22, x5
+    mov     x8, #1
+    stp     x2, x7, [sp, #MM_GRID]
+    str     x8, [sp, #MM_GRID + 16]
+    stp     x3, x8, [sp, #MM_THREADS]
+    str     x8, [sp, #MM_THREADS + 16]
+    add     x9, sp, #MM_ARGS
+    b       Lkern_arg
 
     .globl  _gpu_barrier
     .p2align 2

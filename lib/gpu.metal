@@ -456,3 +456,85 @@ kernel void aj(device const float *P [[buffer(0)]], device const float *SM [[buf
     }
     O[h * HD + t] = o / l;
 }
+
+#define PQ 32
+#define PK 16
+#define LQ (HD + 8)
+#define LK (PK + 8)
+#define PB 16384
+
+struct AP {
+    uint n, L, cs, hg;
+};
+
+static inline void mma(thread float2 &d, float2 a, float2 b) {
+    simdgroup_float8x8 ma, mb, md;
+    te(ma) = a, te(mb) = b, te(md) = d;
+    simdgroup_multiply_accumulate(md, ma, mb, md);
+    d = te(md);
+}
+
+kernel void ap(device const float *Q [[buffer(0)]], device const half *KC [[buffer(1)]], device const half *VC [[buffer(2)]],
+               device float *O [[buffer(3)]], constant AP &a [[buffer(4)]], uint2 tg [[threadgroup_position_in_grid]],
+               uint2 ng [[threadgroups_per_grid]], uint t [[thread_index_in_threadgroup]], uint sg [[simdgroup_index_in_threadgroup]],
+               uint lane [[thread_index_in_simdgroup]]) {
+    threadgroup half qs[PQ * LQ];
+    threadgroup half kv[LK * HD];
+    uint q0 = tg.x * PQ, kl = a.L + a.n, sm = (lane / 4 & 4) + (lane / 2) % 4, sn = (lane / 4 & 2) * 2 + lane % 2 * 2;
+    uint row = q0 + sg * 8 + sm, pos = a.L + row, nb = min((a.L + min(q0 + PQ, a.n) + PK - 1) / PK, uint(PB)), cb = (a.L + q0) / PK;
+    ulong ts = ng.y * HD, qo = ulong(tg.y) * HD;
+    device const half *kc = KC + ulong(tg.y / a.hg) * a.cs + t % 8 * 16, *vc = VC + ulong(tg.y / a.hg) * a.cs + t % 8 * 16;
+    device const float4 *qd = (device const float4 *)(Q + min(q0 + t / 4, a.n - 1) * ts + qo + t % 4 * 32);
+    threadgroup half4 *ql = (threadgroup half4 *)(qs + t / 4 * LQ + t % 4 * 32);
+    for (uint i = 0; i < 8; i++) ql[i] = half4(clamp(qd[i], -HALF_MAX, HALF_MAX));
+    threadgroup half *kd = kv + t % 8 * 16 * LK + t / 8;
+    threadgroup half4 *vd = (threadgroup half4 *)(kv + t / 8 * LQ + t % 8 * 16);
+    threadgroup const half *qp = qs + (sg * 8 + sm) * LQ + sn;
+    threadgroup const half *kp = kv + sm * LK + sn, *vp = kv + sm * LQ + sn;
+    float2 ot[16];
+    for (uint i = 0; i < 16; i++) ot[i] = 0;
+    float mx = NEG, sum = 0;
+    for (uint kb = 0; kb < nb; kb++) {
+        ulong ko = ulong(min(kb * PK + t / 8, kl - 1)) * HD;
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        for (uint i = 0; i < 4; i++) {
+            half4 x = ((device const half4 *)(kc + ko))[i];
+            for (uint c = 0; c < 4; c++) kd[(i * 4 + c) * LK] = x[c];
+        }
+        float2 st[2] = {0, 0};
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        for (uint d = 0; d < 16; d++) {
+            simdgroup_barrier(mem_flags::mem_none);
+            float2 qt = float2(*(threadgroup const half2 *)(qp + d * 8));
+            float2 k0 = float2(*(threadgroup const half2 *)(kp + d * 8 * LK)), k1 = float2(*(threadgroup const half2 *)(kp + d * 8 * LK + 8));
+            simdgroup_barrier(mem_flags::mem_none);
+            mma(st[0], qt, k0);
+            mma(st[1], qt, k1);
+        }
+        for (uint j = 0; j < 2; j++) {
+            uint col = kb * PK + j * 8 + sn;
+            st[j] = select(st[j] * M_LOG2E_F, float2(NEG), bool2(kb >= cb && pos < col, kb >= cb && pos < col + 1));
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        for (uint i = 0; i < 4; i++) vd[i] = ((device const half4 *)(vc + ko))[i];
+        float nm = max(max(st[0].x, st[0].y), max(st[1].x, st[1].y));
+        nm = max(nm, simd_shuffle_xor(nm, 1));
+        nm = max(max(nm, simd_shuffle_xor(nm, 8)), mx);
+        st[0] = fast::exp2(st[0] - nm), st[1] = fast::exp2(st[1] - nm);
+        float f = fast::exp2(mx - nm), s = st[0].x + st[0].y + st[1].x + st[1].y;
+        s += simd_shuffle_xor(s, 1);
+        s += simd_shuffle_xor(s, 8);
+        sum = sum * f + s, mx = nm;
+        for (uint i = 0; i < 16; i++) ot[i] *= f;
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        for (uint i = 0; i < 16; i++)
+            for (uint j = 0; j < 2; j++) {
+                simdgroup_barrier(mem_flags::mem_none);
+                float2 vt = float2(*(threadgroup const half2 *)(vp + j * 8 * LQ + i * 8));
+                simdgroup_barrier(mem_flags::mem_none);
+                mma(ot[i], st[j], vt);
+            }
+    }
+    if (row < a.n)
+        for (uint i = 0; i < 16; i++) *(device float2 *)(O + row * ts + qo + i * 8 + sn) = ot[i] / sum;
+}
