@@ -12,8 +12,8 @@ Port of Nanbeige4.3-33B to the assembly engine. The code starts as a copy of `fl
 ## Differences from Flint and how each is handled
 
 - Group 64 instead of 32: `lib` has group-64 entry points that read the scales and biases in place: `_matmul4_rows64` and `_matmul4_rows_batch64` (the group-32 functions are the same macro instantiated with 32, instruction for instruction unchanged), `_embed_row4` (4-bit embedding row, group as an argument), and `_gpu_matmul4_64`, which passes the group size to the `mm`, `ms` and `mv` kernels in the parameter block. Results are bit-identical to expanding the scales to group 32.
-- 7 query heads per key/value head instead of 8: q stays contiguous (56 heads). `_attn_block` reads 8 heads from offset group * 7 heads (the 8th is the next group's first head, or 512 bytes of slack after the last token, and is discarded); `_attn_merge` takes the number of heads to write (x4). The Metal `attn` kernel takes heads per group (`hg`) in its argument block, derives the token stride from the grid, and stores only the first `hg` rows.
-- No attention sinks: a sink row of -inf (CPU) and a -inf sink array (GPU; the argument block holds 64 sinks).
+- 7 query heads per key/value head instead of 8: q stays contiguous (56 heads). `_attn_block` reads 8 heads from offset group * 7 heads (the 8th is the next group's first head, or 512 bytes of slack after the last token, and is discarded); `_attn_merge` takes the number of heads to write (x4). The Metal kernels this model runs (`ap`, `ar`, `as`) index 7 query heads per key/value head; `attn`, which takes heads per group (`hg`) in its argument block, is no longer used here.
+- No attention sinks: a sink row of -inf on the CPU path; the GPU kernels this model runs have none.
 - RoPE on every layer, no `no_rope` layers.
 - Dense MLP in every layer; MoE, router, shared expert, sliding cache and sinks are removed.
 - Tokenizer: SentencePiece-style BPE (Metaspace, byte fallback, no pre-tokenizer split). `lib/tools/tokidx.mjs` writes token bytes with `▁` as a space byte, so BPE runs on raw text; bytes map to their single-character token or to `<0xHH>`; characters of more than one byte get synthetic prefix merges ranked before all real merges, and leftover synthetic ids expand to their byte tokens. No token contains a newline and no merge uses a byte token, so `_pretok_split` returns the whole text as one piece.
@@ -40,24 +40,29 @@ One engine for every model. Shared code moves out of `flint/` before the Nanbeig
 2. Tokenizer: done.
 3. CPU engine: done. Logit cosine 0.99986 to 0.99998 against MLX, same top token; greedy ids equal MLX over 32 tokens on fixtures 01 and 03, over 28 on 02.
 4. Server: done (`server/chat.mjs`, no grammar masks); chat and tool-call requests checked on port 11601.
-5. GPU: done. Prompt blocks of 32 tokens or more and single-token decode run on the GPU path (`mv` kernel for decode, faster than the CPU path in the measured Low Power mode).
+5. GPU: done. Every block runs on the GPU path: prompt blocks of 32 to 2048 tokens, blocks of 2 to 8 tokens and single tokens.
 6. Measurement against stage 1: done in High Power mode, numbers in README.md.
 
 ## Next
 
-Measured 2026-12-17, High Power, with a browser running on the machine; mlx-lm numbers are from 2026-12-15. Prompt prefix reuse between requests works (a repeated 2508-token chat returns `cached_tokens` 2508 in 0.8 s).
+Measured 2026-12-17, High Power, with a browser running on the machine, unless noted. Prompt prefix reuse between requests works (a repeated 2508-token chat returns `cached_tokens` 2508 in 0.8 s).
 
-- Decode: 12.5 tok/s at 370 tokens, 11.3 tok/s (87 ms/token) at 10403 tokens; mlx-lm 12.75 tok/s at 400 tokens, 9.14 tok/s (109 ms/token) at 17374 tokens.
-- Prompt: 93.9 tok/s at 370 tokens, 83.7 tok/s at 10403; mlx-lm 85 tok/s at 17374.
-- opencode `calc.py` task, before the two jobs below: 313 s, mlx-lm 201 s, both 4 turns.
+- Decode: 13.3 tok/s at 370 tokens, 11.6 tok/s (86 ms/token) at 10403 tokens; 47.5 tok/s on a file edit with prompt-lookup drafts (12.8 without). Over HTTP against mlx-lm in one session: 14.0 vs 12.2 tok/s at 2517 tokens, 12.2 vs 11.1 at 9946, 46.4 vs 12.5 on the file edit.
+- Prompt: 98.3 tok/s at 370 tokens, 92.1 tok/s at 10403. First token over HTTP: 25.2 s vs 24.7 s at 2517 tokens, 106.2 s vs 105.0 s at 9946.
+- opencode `calc.py` task: 185 s, mlx-lm 211 s, both 4 turns (313 s and 201 s before everything under Done).
 
 Done:
 
 - Single-token attention over a long cache: the two-pass `as` and `aj` kernels, each K and V row read once for the 7 query heads of a group. Decode at 10403 tokens went from 5.86 to 11.31 tok/s.
 - Prompt matmul with 16-bit tiles for group 64 (`mh`, half weight tile, bfloat16 activation tile, float accumulation): 6.5 TFLOPS against 5.7, prompt 85.5 to 94.8 tok/s at 1487 tokens. Flint keeps the exact `mm` kernel.
+- Prompt attention: `ap`, a port of MLX `steel_attention` (32 queries of one head per threadgroup, 16-key tiles, half Q tile, softmax in registers). 82 ms per layer for 2048 queries over 10403 keys under sustained load against 146 ms for `attn` (MLX 85 ms); attention in the 10403-token prompt went from 21.7 s to 12.3 s and the prompt from 85.9 to 92.1 tok/s.
+- Small blocks on the GPU: 2 to 8 tokens in one command buffer (`nr`, `rr`, `ar`, `mq`); an 8-token block takes 114 ms against 84 ms for one token and 554 ms before.
+- Prompt-lookup drafts in `lib/engine/serve.S`, behind `DRAFT_MAX` from `src/defs.h` (without it `serve.o` is byte for byte the same): edit request 12.8 to 47.5 tok/s with 94% of drafted tokens accepted, prose 13.2 to 13.8 tok/s with 31% accepted.
+
+Tried and not kept: encoding the next single-token command buffer while the current one runs (13.09 and 12.90 tok/s against 13.04 and 12.93).
 
 Jobs, in order:
 
-1. Prompt attention at long context: 21.7 s of a 123.5 s prompt at 10403 tokens, which is 3.7 TFLOPS; 14 s would need 5.8 TFLOPS, and `mh` reaches 6.5 on a plain matrix product. Measured on the trial kernel (README, Numbers): more than about 14 simdgroup matrices live in a thread costs a factor of 2 (8 query matrices kept in registers: 4.25 to 2.21 TFLOPS), so the 16 output matrices of a 128-wide head have to be split over two simdgroups, which then exchange partial scores through threadgroup memory and a third barrier per key block; 16 keys per block instead of 32 gave 2.91 TFLOPS and 896 threads per threadgroup gave 3.6 to 3.7; the K and V tile reads from device memory are 25 ms of 130 ms per dispatch, and the 32 KB of threadgroup memory rule out both larger key blocks and more tokens per tile. The gain over `attn` disappeared under sustained load.
-2. Small prompt blocks: blocks of 2 to 31 tokens run on the CPU because `ms` rejects `down_proj` (in_dim 22016 > 8192). Lift the limit so every block of a turn stays on the GPU.
-3. Prompt-lookup speculative decoding (drafts from n-grams already in the context, verified in one GPU block); needs job 2.
+1. Block matrix product: an 8-token block costs 1.37 times a single token against a target of 1.3. `mq` runs at 5.0 to 5.45 TFLOPS and 165 to 190 GB/s while `mh` reaches 6.5 TFLOPS and `mv` 250 GB/s; at 6.5 TFLOPS the block would cost about 1.2 times. Other simdgroup counts, rows per threadgroup and 16 tokens per pass were slower (README, Numbers); half or bfloat16 activations would cut the reads of X, which are four times the weight bytes per threadgroup, at the price of logits further from the single-token pass.
+2. Block and single-token passes agree to about the fourth decimal of a log probability, and K and V of accepted drafts stay in the cache, so the difference grows to about 1e-3 over tens of tokens; one of six test requests samples a different token. A block kernel with the summation order of `mv` would make drafts exact.
+3. Prompt matrix products are 98 s of the 112 s prompt at 10403 tokens and run at 6.5 TFLOPS against 6.7 for MLX.
