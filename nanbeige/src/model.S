@@ -23,6 +23,9 @@
 #define MM_FRAME 80
 #define ATTN_BLOCKS 40
 #define ATTN_BLOCK_SHIFT 6
+#define SPLIT_KEYS_SHIFT 4
+#define SPLIT_MIN 4
+#define SPLIT_MAX 32
 
 #define GB_X 0
 #define GB_H 8
@@ -890,17 +893,57 @@ gb_attn:
     ldr     x0, [x19, #GB_Q]
     ldp     x3, x4, [x20, #LR_K_CACHE]
     ldr     x5, [x19, #GB_ATT]
-    add     x1, x3, x8, lsl #KV_SLOT_SHIFT
-    add     x2, x4, x8, lsl #KV_SLOT_SHIFT
-    cmp     x22, #1
-    b.eq    Lga_args
     ldr     x1, [x19, #GB_KH]
     ldr     x2, [x19, #GB_VH]
     mov     x9, #(GB_HEAD_STRIDE / 2)
-Lga_args:
     stp     wzr, w9, [x6, #8]
     mov     x7, #N_KV_HEADS
     bl      _gpu_attn
+    cbnz    w0, gpu_fail
+    ldp     x29, x30, [sp], #16
+    ret
+
+    .p2align 4
+gb_attn1:
+    stp     x29, x30, [sp, #-16]!
+    mov     x29, sp
+    add     x0, x19, #GB_KA
+    ldr     x8, [x19, #GB_Q]
+    ldp     x9, x10, [x20, #LR_K_CACHE]
+    stp     x8, x9, [x0]
+    ldr     x11, [x19, #GB_ATT]
+    add     x11, x11, #(Q_DIM * 4)
+    add     x8, x8, #(Q_DIM * 4)
+    stp     x10, x11, [x0, #16]
+    str     x8, [x0, #32]
+    add     x1, x19, #GB_AP
+    ldr     x8, [x19, #GB_P]
+    add     x8, x8, #1
+    lsr     x2, x8, #SPLIT_KEYS_SHIFT
+    mov     x9, #SPLIT_MIN
+    cmp     x2, x9
+    csel    x2, x2, x9, hi
+    mov     x9, #SPLIT_MAX
+    cmp     x2, x9
+    csel    x2, x2, x9, lo
+    stp     w8, w2, [x1]
+    load_address x9, _g_ctx
+    ldr     x9, [x9, #CTX_KV_STRIDE]
+    lsr     x9, x9, #1
+    mov     w10, #N_KV_HEADS
+    stp     w9, w10, [x1, #8]
+    mul     x2, x2, x10
+    bl      _gpu_attn_split
+    cbnz    w0, gpu_fail
+    bl      _gpu_barrier
+    add     x0, x19, #GB_KA
+    ldp     x8, x9, [x0, #24]
+    ldr     x10, [x19, #GB_ATT]
+    stp     x8, x9, [x0]
+    str     x10, [x0, #16]
+    add     x1, x19, #GB_AP
+    mov     x2, #N_HEADS
+    bl      _gpu_attn_join
     cbnz    w0, gpu_fail
     ldp     x29, x30, [sp], #16
     ret
@@ -1125,7 +1168,7 @@ Lg_one_layer:
     bl      gb_rq
     cbnz    w0, gpu_fail
     bl      _gpu_barrier
-    bl      gb_attn
+    bl      gb_attn1
     bl      _gpu_barrier
     gmm     LR_O_W, GB_ATT, Q_DIM, GB_H, DIM, DIM, Q_DIM
     bl      _gpu_barrier

@@ -36,19 +36,22 @@
 #define G_RN 56
 #define G_RQ 64
 #define G_SM 72
-#define G_CB 80
-#define G_ENC 88
-#define G_POOL 96
-#define G_NBUF 104
-#define G_SEL 112
-#define G_RSET 312
-#define G_BUFS 320
+#define G_AS 80
+#define G_AJ 88
+#define G_CB 96
+#define G_ENC 104
+#define G_POOL 112
+#define G_NBUF 120
+#define G_SEL 128
+#define G_RSET 328
+#define G_BUFS 336
 #define BUF_ENTRY 24
 #define MAX_BUFS 64
 #define G_SIZE (G_BUFS + BUF_ENTRY * MAX_BUFS)
 
 #define MV_MAX_BATCH 1
 #define MS_MAX_BATCH 16
+#define N_KERNELS 10
 #define DISPATCH_CONCURRENT 1
 #define PROT_RW 3
 #define MAP_ANON_PRIVATE 0x1002
@@ -97,6 +100,8 @@ kernel_names:
     .asciz  "rn"
     .asciz  "rq"
     .asciz  "sm"
+    .asciz  "as"
+    .asciz  "aj"
 metal_src:
     .incbin "gpu.metal"
     .byte   0
@@ -276,7 +281,7 @@ Linit_sel_done:
     cbz     x0, Linit_compile
     load_address x21, kernel_names
     add     x22, x19, #G_MM
-    mov     x23, #8
+    mov     x23, #N_KERNELS
 Linit_pipe:
     mov     x0, x21
     bl      Lnsstr
@@ -610,6 +615,24 @@ _gpu_rope:
     mov     x4, #6
     mov     x5, #16
     mov     x6, #G_RQ
+    b       Lkern
+
+    .globl  _gpu_attn_split
+    .p2align 2
+_gpu_attn_split:
+    mov     x3, #32
+    mov     x4, #5
+    mov     x5, #16
+    mov     x6, #G_AS
+    b       Lkern
+
+    .globl  _gpu_attn_join
+    .p2align 2
+_gpu_attn_join:
+    mov     x3, #128
+    mov     x4, #3
+    mov     x5, #16
+    mov     x6, #G_AJ
     b       Lkern
 
     .globl  _gpu_silu

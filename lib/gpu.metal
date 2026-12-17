@@ -357,3 +357,54 @@ kernel void sm(device float *A [[buffer(0)]], device const float *B [[buffer(1)]
     float x = A[i], e = precise::exp(-abs(x));
     A[i] = precise::divide((x < 0 ? e : 1.0f) * x, e + 1.0f) * B[i];
 }
+
+#define HG 7
+#define SB 8192
+#define JB 1024
+
+struct AS {
+    uint n, nb, cs, nk;
+};
+
+kernel void as(device const float *Q [[buffer(0)]], device const half *KC [[buffer(1)]], device const half *VC [[buffer(2)]],
+               device float *P [[buffer(3)]], device float *SM [[buffer(4)]], constant AS &a [[buffer(5)]],
+               uint tg [[threadgroup_position_in_grid]], uint lane [[thread_index_in_simdgroup]]) {
+    uint g = tg % a.nk, b = tg / a.nk, ch = (a.n + a.nb - 1) / a.nb, j0 = min(b * ch, a.n), nj = min(min(ch, a.n - j0), uint(SB));
+    device const half4 *k = (device const half4 *)(KC + ulong(g) * a.cs + ulong(j0) * HD) + lane;
+    device const half4 *v = (device const half4 *)(VC + ulong(g) * a.cs + ulong(j0) * HD) + lane;
+    float4 q[HG], o[HG];
+    float m[HG], l[HG];
+    for (uint h = 0; h < HG; h++) {
+        q[h] = ((device const float4 *)(Q + (g * HG + h) * HD))[lane];
+        o[h] = 0, m[h] = NEG, l[h] = 0;
+    }
+    for (uint j = 0; j < nj; j++) {
+        float4 kr = float4(k[j * 32]), vr = float4(v[j * 32]);
+        for (uint h = 0; h < HG; h++) {
+            float s = simd_sum(dot(q[h], kr)), mx = max(m[h], s), f = exp(m[h] - mx), e = exp(s - mx);
+            m[h] = mx;
+            l[h] = l[h] * f + e;
+            o[h] = o[h] * f + e * vr;
+        }
+    }
+    for (uint h = 0; h < HG; h++) {
+        ulong i = ulong(g * HG + h) * a.nb + b;
+        ((device float4 *)(P + i * HD))[lane] = o[h];
+        if (lane == 0) *(device float2 *)(SM + i * 2) = float2(l[h], m[h]);
+    }
+}
+
+kernel void aj(device const float *P [[buffer(0)]], device const float *SM [[buffer(1)]], device float *O [[buffer(2)]],
+               constant AS &a [[buffer(3)]], uint h [[threadgroup_position_in_grid]], uint t [[thread_index_in_threadgroup]]) {
+    uint nb = min(a.nb, uint(JB));
+    device const float2 *sm = (device const float2 *)SM + ulong(h) * a.nb;
+    device const float *p = P + ulong(h) * a.nb * HD + t;
+    float m = NEG, l = 0, o = 0;
+    for (uint b = 0; b < nb; b++) m = max(m, sm[b].y);
+    for (uint b = 0; b < nb; b++) {
+        float w = exp(sm[b].y - m);
+        l += w * sm[b].x;
+        o += w * p[b * HD];
+    }
+    O[h * HD + t] = o / l;
+}
