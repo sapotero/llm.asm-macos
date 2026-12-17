@@ -13,6 +13,7 @@ int gpu_attn(const float *q, const void *kb, const void *vb, const void *kc, con
 int gpu_attn_split(void *const *bufs, const void *args, long groups);
 int gpu_attn_join(void *const *bufs, const void *args, long groups);
 int gpu_attn_prompt(void *const *bufs, const void *args, long blocks, long heads);
+int gpu_attn_rows(void *const *bufs, const void *args, long groups, long heads);
 
 #define NK 8
 #define HG 7
@@ -72,7 +73,33 @@ int main(int argc, char **argv) {
     struct { uint32_t n, L, win, ks, cs, hg, pad[2]; float sink[64]; } a = {n, L, 0, ctx * HD, ctx * HD, HG, {0, 0}, {0}};
     for (int i = 0; i < 64; i++) a.sink[i] = -INFINITY;
     static const long heads[] = {0, 13, 30, NH - 1};
-    for (int mode = 0; mode < 2 && n > 1; mode++) {
+    for (long tgs = 64; tgs <= 2048 && n > 1 && n <= 16; tgs *= 2) {
+        long rbs = (HG * n + 31) / 32, kn = (ctx + 15) / 16, nb = tgs / (NK * rbs) ? tgs / (NK * rbs) : 1, sb = (kn + nb - 1) / nb, iters = 200;
+        nb = (kn + sb - 1) / sb;
+        uint32_t ar[] = {n, nb, ctx * HD, NK, L, sb};
+        void *rb[] = {Q, KC, VC, P, SM}, *jb[] = {P, SM, O};
+        if (nb * n > MAXNB) continue;
+        double best = 1e9;
+        for (int run = 0; run < 4; run++) {
+            double t = now();
+            gpu_begin();
+            for (long i = 0; i < iters; i++) {
+                if (gpu_attn_rows(rb, ar, rbs * nb, NK)) return 1;
+                gpu_barrier();
+                if (gpu_attn_join(jb, ar, n * NH)) return 1;
+                gpu_barrier();
+            }
+            gpu_commit_wait();
+            t = now() - t;
+            if (run && t < best) best = t;
+        }
+        for (int c = 0; c < 12; c++) {
+            long tok = c / 4 * (n - 1) / 2;
+            if (check("ar", Q + tok * QD, O + tok * QD, heads[c % 4], L + tok + 1, 1e-3)) return 1;
+        }
+        printf("keys %ld queries %ld ar %4ld splits of %4ld blocks + join %7.1f us\n", ctx, n, nb, sb, best / iters * 1e6);
+    }
+    for (int mode = 0; mode < 2 && n > 16; mode++) {
         uint32_t ap[] = {n, L, ctx * HD, HG};
         void *pb[] = {Q, KC, VC, O};
         double best = 1e9, t0 = now();

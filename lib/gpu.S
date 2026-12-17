@@ -40,20 +40,25 @@
 #define G_AJ 88
 #define G_MH 96
 #define G_AP 104
-#define G_CB 112
-#define G_ENC 120
-#define G_POOL 128
-#define G_NBUF 136
-#define G_SEL 144
-#define G_RSET 344
-#define G_BUFS 352
+#define G_AR 112
+#define G_NR 120
+#define G_RR 128
+#define G_MQ 136
+#define G_CB 144
+#define G_ENC 152
+#define G_POOL 160
+#define G_NBUF 168
+#define G_SEL 176
+#define G_RSET 376
+#define G_BUFS 384
 #define BUF_ENTRY 24
 #define MAX_BUFS 64
 #define G_SIZE (G_BUFS + BUF_ENTRY * MAX_BUFS)
 
 #define MV_MAX_BATCH 1
 #define MS_MAX_BATCH 16
-#define N_KERNELS 12
+#define MQ_MAX_BATCH 8
+#define N_KERNELS 16
 #define DISPATCH_CONCURRENT 1
 #define PROT_RW 3
 #define MAP_ANON_PRIVATE 0x1002
@@ -106,6 +111,10 @@ kernel_names:
     .asciz  "aj"
     .asciz  "mh"
     .asciz  "ap"
+    .asciz  "ar"
+    .asciz  "nr"
+    .asciz  "rr"
+    .asciz  "mq"
 metal_src:
     .incbin "gpu.metal"
     .byte   0
@@ -675,23 +684,80 @@ Lkern_arg:
     ldr     x2, [x19, x6]
     b       Lenc
 
+    .globl  _gpu_matmul4_64q
+    .p2align 2
+_gpu_matmul4_64q:
+    enc_enter
+    stp     x0, x1, [sp, #MM_ARGS]
+    stp     x2, x3, [sp, #MM_ARGS + 16]
+    str     x5, [sp, #MM_ARGS + 32]
+    ldp     x8, x22, [x29, #MM_FRAME]
+    mov     w0, #1
+    tst     x8, #127
+    b.ne    Lmm_ret
+    sub     x9, x22, #1
+    cmp     x9, #MQ_MAX_BATCH
+    b.hs    Lmm_ret
+    stp     w7, w8, [sp, #MM_PARAMS]
+    stp     w4, w6, [sp, #MM_PARAMS + 8]
+    mov     w9, #64
+    stp     w22, w9, [sp, #MM_PARAMS + 16]
+    load_address x19, gpu_state
+    mov     x9, #1
+    stp     x9, x9, [sp, #MM_GRID + 8]
+    stp     x9, x9, [sp, #MM_THREADS + 8]
+    add     x8, x7, #15
+    lsr     x8, x8, #4
+    str     x8, [sp, #MM_GRID]
+    mov     x8, #128
+    str     x8, [sp, #MM_THREADS]
+    ldr     x2, [x19, #G_MQ]
+    b       Lmm_pso
+
+    .globl  _gpu_rmsnorm_rows
+    .p2align 2
+_gpu_rmsnorm_rows:
+    mov     x3, #1024
+    mov     x4, #3
+    mov     x5, #12
+    mov     x6, #G_NR
+    b       Lkern
+
+    .globl  _gpu_rope_rows
+    .p2align 2
+_gpu_rope_rows:
+    mov     x7, #64
+    mov     x4, #6
+    mov     x5, #16
+    mov     x6, #G_RR
+    b       Lkern2
+
+    .globl  _gpu_attn_rows
+    .p2align 2
+_gpu_attn_rows:
+    mov     x7, #128
+    mov     x4, #5
+    mov     x5, #24
+    mov     x6, #G_AR
+    b       Lkern2
+
     .globl  _gpu_attn_prompt
     .p2align 2
 _gpu_attn_prompt:
-    mov     x7, x3
-    mov     x3, #128
+    mov     x7, #128
     mov     x4, #4
     mov     x5, #16
     mov     x6, #G_AP
+Lkern2:
     enc_enter
     load_address x19, gpu_state
     mov     x20, x4
     mov     x21, x1
     mov     x22, x5
     mov     x8, #1
-    stp     x2, x7, [sp, #MM_GRID]
+    stp     x2, x3, [sp, #MM_GRID]
     str     x8, [sp, #MM_GRID + 16]
-    stp     x3, x8, [sp, #MM_THREADS]
+    stp     x7, x8, [sp, #MM_THREADS]
     str     x8, [sp, #MM_THREADS + 16]
     add     x9, sp, #MM_ARGS
     b       Lkern_arg

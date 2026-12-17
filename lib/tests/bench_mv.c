@@ -13,6 +13,7 @@ void gpu_commit_wait(void);
 int gpu_matmul4(const uint8_t *w, const uint16_t *s, const uint16_t *b, const float *x, long xs, float *out, long os, long rows, long in_dim, long nb);
 int gpu_matmul4_64(const uint8_t *w, const uint16_t *s, const uint16_t *b, const float *x, long xs, float *out, long os, long rows, long in_dim, long nb);
 int gpu_matmul4_64h(const uint8_t *w, const uint16_t *s, const uint16_t *b, const float *x, long xs, float *out, long os, long rows, long in_dim, long nb);
+int gpu_matmul4_64q(const uint8_t *w, const uint16_t *s, const uint16_t *b, const float *x, long xs, float *out, long os, long rows, long in_dim, long nb);
 
 #define WPOOL (1L << 30)
 #define MAXD 22016
@@ -37,8 +38,8 @@ static double now(void) {
 }
 
 int main(int argc, char **argv) {
-    long gs = argc > 1 ? atol(argv[1]) : 64, nb = argc > 2 ? atol(argv[2]) : 1, h = argc > 3;
-    int (*mm)(const uint8_t *, const uint16_t *, const uint16_t *, const float *, long, float *, long, long, long, long) = gs == 32 ? gpu_matmul4 : h ? gpu_matmul4_64h : gpu_matmul4_64;
+    long gs = argc > 1 ? atol(argv[1]) : 64, nb = argc > 2 ? atol(argv[2]) : 1, q = argc > 3 && argv[3][0] == 'q', h = argc > 3 && !q;
+    int (*mm)(const uint8_t *, const uint16_t *, const uint16_t *, const float *, long, float *, long, long, long, long) = gs == 32 ? gpu_matmul4 : q ? gpu_matmul4_64q : h ? gpu_matmul4_64h : gpu_matmul4_64;
     long sp = WPOOL * 4 / gs, total = WPOOL + 2 * sp + 3 * nb * MAXD * 4;
     uint8_t *pool = mmap(0, total, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
     uint8_t *W = pool;
@@ -72,7 +73,7 @@ int main(int argc, char **argv) {
                 return 1;
             }
         }
-        long iters = nb > 1 ? 1 + (long)(2e12 / flops) : 4e9 / bytes < 8 ? 8 : (long)(4e9 / bytes);
+        long iters = nb > 16 ? 1 + (long)(2e12 / flops) : 4e9 / bytes < 8 ? 8 : (long)(4e9 / bytes);
         double best = 1e9;
         for (int run = 0; run < 4; run++) {
             double t0 = now();
@@ -87,8 +88,8 @@ int main(int argc, char **argv) {
             double t = now() - t0;
             if (run && t < best) best = t;
         }
-        if (nb > 1)
-            printf("gs %ld%s nb %ld %-22s %8.1f us %6.2f TFLOPS\n", gs, h ? "h" : "", nb, sh[k].name, best / iters * 1e6, flops * iters / best * 1e-12);
+        if (nb > 1 || q)
+            printf("gs %ld%s nb %ld %-22s %8.1f us %6.2f TFLOPS %6.1f GB/s\n", gs, q ? "q" : h ? "h" : "", nb, sh[k].name, best / iters * 1e6, flops * iters / best * 1e-12, bytes * iters / best * 1e-9);
         else
             printf("gs %ld %-22s %6.1f us %6.1f GB/s\n", gs, sh[k].name, best / iters * 1e6, bytes * iters / best * 1e-9);
     }

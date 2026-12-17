@@ -26,6 +26,11 @@
 #define SPLIT_KEYS_SHIFT 4
 #define SPLIT_MIN 4
 #define SPLIT_MAX 32
+#define ROWS_TILE 32
+#define ROWS_TILE_SHIFT 5
+#define ROWS_KEYS 16
+#define ROWS_KEYS_SHIFT 4
+#define ROWS_GROUPS 256
 
 #define GB_X 0
 #define GB_H 8
@@ -37,13 +42,15 @@
 #define GB_B 56
 #define GB_ROPE 64
 #define GB_BUFS 9
+#define GB_LOGITS 72
+#define GB_WANT 80
 #define GB_ON 88
 #define GB_N 96
 #define GB_P 104
 #define GB_TOKENS 112
 #define GB_SILU 120
 #define GB_AP 144
-#define GB_KA (GB_AP + 16)
+#define GB_KA (GB_AP + 32)
 #define GB_SIZE (GB_KA + 64)
 
 #define GP_EMBED 0
@@ -373,16 +380,11 @@ _model_forward_block:
     load_address x9, gb
     ldr     x8, [x9, #GB_ON]
     cbz     x8, Lcpu_block
-    cmp     x22, #1
-    b.eq    Lgpu_block
-    cmp     x22, #GPU_MIN_BLOCK
-    b.lo    Lcpu_block
-Lgpu_block:
     bl      gpu_layers
     cbnz    w0, Lforward_ret
-    cmp     x22, #1
+    cmp     x22, #GPU_MIN_BLOCK
     mov     x22, #1
-    b.ne    Lhead
+    b.hs    Lhead
     prof_lap PROF_FINAL_NORM
     b       Lforward_done
 
@@ -632,6 +634,10 @@ Lmgi_carve:
     add     x9, x9, #1
     cmp     x9, #GB_BUFS
     b.lo    Lmgi_carve
+    mov32   x0, GPU_SMALL_BLOCK * VOCAB * 4
+    bl      _gpu_alloc
+    cbz     x0, Lmgi_nomem
+    str     x0, [x20, #GB_LOGITS]
     mov     x8, #1
     str     x8, [x20, #GB_ON]
     load_address x20, _g_ctx
@@ -673,15 +679,23 @@ Ltouch_page:
 Ltouch_done:
     ret
 
+    .globl  _model_block_logits
+    .p2align 4
+_model_block_logits:
+    load_address x9, gb
+    ldr     x0, [x9, #GB_LOGITS]
+    ret
+
     .globl  _model_block_len
     .p2align 4
 _model_block_len:
     load_address x9, gb
     ldr     x8, [x9, #GB_ON]
     cbz     x8, Lblen_cpu
+    mov     x9, #GPU_SMALL_BLOCK
+    mov     x10, #GPU_MAX_BLOCK
     cmp     x0, #GPU_MIN_BLOCK
-    b.lo    Lblen_cpu
-    mov     x9, #GPU_MAX_BLOCK
+    csel    x9, x10, x9, hs
     cmp     x0, x9
     csel    x0, x0, x9, lo
     ret
@@ -756,7 +770,7 @@ Lblen_cpu:
     gsync   \idx
 .endm
 
-.macro gmm wofs, xb, xs, ob, os, rows, indim
+.macro gmm wofs, xb, xs, ob, os, rows, indim, fn=_gpu_matmul4_64h
     ldp     x0, x1, [x20, #\wofs]
     ldr     x2, [x20, #(\wofs + 16)]
     ldr     x3, [x19, #\xb]
@@ -766,7 +780,7 @@ Lblen_cpu:
     mov     x7, #\rows
     mov     x8, #\indim
     stp     x8, x22, [sp]
-    bl      _gpu_matmul4_64h
+    bl      \fn
     cbnz    w0, gpu_fail
 .endm
 
@@ -904,12 +918,21 @@ gb_attn1:
     ldp     x9, x10, [x20, #LR_K_CACHE]
     stp     x8, x9, [x0]
     ldr     x11, [x19, #GB_ATT]
-    add     x11, x11, #(Q_DIM * 4)
-    add     x8, x8, #(Q_DIM * 4)
+    mov32   x12, Q_DIM * 4
+    mul     x12, x12, x22
+    add     x11, x11, x12
+    add     x8, x8, x12
     stp     x10, x11, [x0, #16]
     str     x8, [x0, #32]
     add     x1, x19, #GB_AP
+    load_address x9, _g_ctx
+    ldr     x9, [x9, #CTX_KV_STRIDE]
+    lsr     x9, x9, #1
+    mov     w10, #N_KV_HEADS
+    stp     w9, w10, [x1, #8]
     ldr     x8, [x19, #GB_P]
+    cmp     x22, #1
+    b.ne    Lattn_rows
     add     x8, x8, #1
     lsr     x2, x8, #SPLIT_KEYS_SHIFT
     mov     x9, #SPLIT_MIN
@@ -919,13 +942,31 @@ gb_attn1:
     cmp     x2, x9
     csel    x2, x2, x9, lo
     stp     w8, w2, [x1]
-    load_address x9, _g_ctx
-    ldr     x9, [x9, #CTX_KV_STRIDE]
-    lsr     x9, x9, #1
-    mov     w10, #N_KV_HEADS
-    stp     w9, w10, [x1, #8]
     mul     x2, x2, x10
     bl      _gpu_attn_split
+    b       Lattn_join
+Lattn_rows:
+    mov     x9, #GROUP_HEADS
+    mul     x9, x9, x22
+    add     x9, x9, #(ROWS_TILE - 1)
+    lsr     x9, x9, #ROWS_TILE_SHIFT
+    mov     x11, #(ROWS_GROUPS / N_KV_HEADS)
+    udiv    x11, x11, x9
+    add     x12, x8, x22
+    add     x12, x12, #(ROWS_KEYS - 1)
+    lsr     x12, x12, #ROWS_KEYS_SHIFT
+    add     x13, x12, x11
+    sub     x13, x13, #1
+    udiv    x13, x13, x11
+    add     x11, x12, x13
+    sub     x11, x11, #1
+    udiv    x11, x11, x13
+    stp     w22, w11, [x1]
+    stp     w8, w13, [x1, #16]
+    mul     x2, x9, x11
+    mov     x3, #N_KV_HEADS
+    bl      _gpu_attn_rows
+Lattn_join:
     cbnz    w0, gpu_fail
     bl      _gpu_barrier
     add     x0, x19, #GB_KA
@@ -935,10 +976,19 @@ gb_attn1:
     str     x10, [x0, #16]
     add     x1, x19, #GB_AP
     mov     x2, #N_HEADS
+    mul     x2, x2, x22
     bl      _gpu_attn_join
     cbnz    w0, gpu_fail
     ldp     x29, x30, [sp], #16
     ret
+
+    .p2align 4
+gb_mm:
+    cmp     x22, #1
+    b.ne    Lmm_rows
+    b       _gpu_matmul4_64h
+Lmm_rows:
+    b       _gpu_matmul4_64q
 
     .p2align 4
 gb_rn:
@@ -951,7 +1001,8 @@ gb_rn:
     eps_s0
     str     s0, [x0, #32]
     add     x1, x0, #24
-    b       _gpu_rmsnorm
+    mov     x2, x22
+    b       _gpu_rmsnorm_rows
 
     .p2align 4
 gb_rq:
@@ -977,15 +1028,18 @@ gb_rq:
     stp     w9, w10, [x0, #56]
     add     x1, x0, #48
     mov     x2, #(N_HEADS + 2 * N_KV_HEADS)
-    b       _gpu_rope
+    mov     x3, x22
+    b       _gpu_rope_rows
 
     .p2align 4
 gb_sm:
     add     x0, x19, #GB_A
     add     x1, x19, #GB_KA
     mov     w8, #MLP_DIM
+    mul     w8, w8, w22
     str     w8, [x1]
-    mov     x2, #((MLP_DIM + 255) / 256)
+    add     x2, x8, #255
+    lsr     x2, x2, #8
     b       _gpu_silu
 
     .p2align 4
@@ -1036,14 +1090,15 @@ gpu_layers:
     mov     x22, x1
     stp     x1, x2, [x19, #GB_N]
     str     x0, [x19, #GB_TOKENS]
+    str     x3, [x19, #GB_WANT]
     gstamp  GP_IDLE
     prun    gb_embed_job, x22
     gstamp  GP_EMBED
     load_address x20, _g_ctx
     add     x20, x20, #CTX_LAYERS
     mov     x21, #0
-    cmp     x22, #1
-    b.eq    Lg_one
+    cmp     x22, #GPU_MIN_BLOCK
+    b.lo    Lg_one
 Lg_layer:
     ldr     x1, [x20, #LR_ATTN_NORM]
     prun    gb_norm_job, x22
@@ -1109,34 +1164,36 @@ Lg_one_layer:
     bl      gb_rn
     cbnz    w0, gpu_fail
     bl      _gpu_barrier
-    gmm     LR_Q_W, GB_H, DIM, GB_Q, Q_DIM, Q_DIM, DIM
-    gmm     LR_K_W, GB_H, DIM, GB_K, KV_DIM, KV_DIM, DIM
-    gmm     LR_V_W, GB_H, DIM, GB_V, KV_DIM, KV_DIM, DIM
+    gmm     LR_Q_W, GB_H, DIM, GB_Q, Q_DIM, Q_DIM, DIM, gb_mm
+    gmm     LR_K_W, GB_H, DIM, GB_K, KV_DIM, KV_DIM, DIM, gb_mm
+    gmm     LR_V_W, GB_H, DIM, GB_V, KV_DIM, KV_DIM, DIM, gb_mm
     bl      _gpu_barrier
     bl      gb_rq
     cbnz    w0, gpu_fail
     bl      _gpu_barrier
     bl      gb_attn1
     bl      _gpu_barrier
-    gmm     LR_O_W, GB_ATT, Q_DIM, GB_H, DIM, DIM, Q_DIM
+    gmm     LR_O_W, GB_ATT, Q_DIM, GB_H, DIM, DIM, Q_DIM, gb_mm
     bl      _gpu_barrier
     ldr     x2, [x20, #LR_FFN_NORM]
     mov     w3, #1
     bl      gb_rn
     cbnz    w0, gpu_fail
     bl      _gpu_barrier
-    gmm     LR_GATE_W, GB_H, DIM, GB_A, MLP_DIM, MLP_DIM, DIM
-    gmm     LR_UP_W, GB_H, DIM, GB_B, MLP_DIM, MLP_DIM, DIM
+    gmm     LR_GATE_W, GB_H, DIM, GB_A, MLP_DIM, MLP_DIM, DIM, gb_mm
+    gmm     LR_UP_W, GB_H, DIM, GB_B, MLP_DIM, MLP_DIM, DIM, gb_mm
     bl      _gpu_barrier
     bl      gb_sm
     cbnz    w0, gpu_fail
     bl      _gpu_barrier
-    gmm     LR_DOWN_W, GB_A, MLP_DIM, GB_H, DIM, DIM, MLP_DIM
+    gmm     LR_DOWN_W, GB_A, MLP_DIM, GB_H, DIM, DIM, MLP_DIM, gb_mm
     bl      _gpu_barrier
     add     x20, x20, #LR_SIZE
     add     x21, x21, #1
     cmp     x21, #N_LAYERS
     b.lo    Lg_one_layer
+    ldr     x8, [x19, #GB_WANT]
+    cbz     x8, Lg_commit
     load_address x20, _g_ctx
     ldr     x2, [x20, #CTX_NORM]
     mov     w3, #1
@@ -1145,15 +1202,31 @@ Lg_one_layer:
     bl      _gpu_barrier
     ldp     x0, x1, [x20, #CTX_HEAD_W]
     ldr     x2, [x20, #CTX_HEAD_B]
-    ldr     x3, [x19, #GB_H]
     mov     x4, #DIM
-    ldr     x5, [x20, #CTX_LOGITS]
     mov32   x6, VOCAB
     mov     x7, x6
+    ldr     x8, [x19, #GB_WANT]
+    cmp     x8, #1
+    b.ne    Lg_rows
+    ldr     x3, [x19, #GB_H]
+    sub     x9, x22, #1
+    mov     x10, #(DIM * 4)
+    madd    x3, x9, x10, x3
+    ldr     x5, [x20, #CTX_LOGITS]
+    mov     x8, #DIM
+    mov     x9, #1
+    stp     x8, x9, [sp]
+    bl      _gpu_matmul4_64
+    b       Lg_head
+Lg_rows:
+    ldr     x3, [x19, #GB_H]
+    ldr     x5, [x19, #GB_LOGITS]
     mov     x8, #DIM
     stp     x8, x22, [sp]
-    bl      _gpu_matmul4_64
+    bl      _gpu_matmul4_64q
+Lg_head:
     cbnz    w0, gpu_fail
+Lg_commit:
     gwait   GP_QKV
     mov     w0, #0
     b       Lg_ret

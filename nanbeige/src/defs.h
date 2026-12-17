@@ -49,6 +49,7 @@
 #define MAX_BLOCK 8
 #define MIN_BLOCK 4
 #define GPU_MIN_BLOCK 32
+#define GPU_SMALL_BLOCK 8
 #define GPU_MAX_BLOCK 2048
 #define F32_REGION 0x400000
 
