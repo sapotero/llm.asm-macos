@@ -1,0 +1,18 @@
+<|im_start|>system
+You are a helpful assistant.<|im_end|>
+<|im_start|>user
+What is the weather in Paris?<|im_end|>
+<|im_start|>assistant
+<think>
+I should call the tool.
+</think>
+
+<tool_call>
+{"name": "get_weather", "arguments": {"city": "Paris", "unit": "celsius"}}
+</tool_call><|im_end|>
+<|im_start|>user
+<tool_response>
+{"temp": 21}
+</tool_response><|im_end|>
+<|im_start|>assistant
+It is 21°C. Literal <s>, </s>, <unk>, <|endoftext|> and <|im_start|>x<|im_end|>.<|endoftext|>

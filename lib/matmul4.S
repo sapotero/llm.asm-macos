@@ -141,14 +141,19 @@
     wrow  v20, v21, v22, v23, x16
 .endm
 
-.macro reduce a0, a1, a2, a3, f, sp, bp, t0, t1
+.macro reduce a0, a1, a2, a3, f, sp, bp, t0, t1, wg
     mla     \a1\().4s, \a0\().4s, v31.4s
     mla     \a3\().4s, \a2\().4s, v31.4s
     addp    \a1\().4s, \a1\().4s, \a3\().4s
     addp    \a1\().4s, \a1\().4s, \a1\().4s
     scvtf   \a1\().4s, \a1\().4s
+.if \wg == 64
+    ld1r    {v\t0\().4h}, [\sp], #2
+    ld1r    {v\t1\().4h}, [\bp], #2
+.else
     ldr     s\t0, [\sp], #4
     ldr     s\t1, [\bp], #4
+.endif
     shll    v\t0\().4s, v\t0\().4h, #BF16_SHIFT
     shll    v\t1\().4s, v\t1\().4h, #BF16_SHIFT
     fmul    v\t0\().4s, v\t0\().4s, v29.4s
@@ -196,7 +201,7 @@
     scvtf   \s\().4s, \s\().4s
 .endm
 
-.macro bgroup f0, f1
+.macro bgroup f0, f1, inc
     bsum    v0, v1, v2, v16, v17, v18, v19, v8, v9, v10, v11, v29
     bsum    v4, v5, v6, v20, v21, v22, v23, v12, v13, v14, v15, v30
     ld1     {v1.s}[0], [x25], x23
@@ -211,8 +216,10 @@
     ldr     h5, [x2, x11]
     ldr     h6, [x1, x12]
     ldr     h7, [x2, x12]
+.if \inc
     add     x11, x11, #2
     add     x12, x12, #2
+.endif
     shll    v3.4s, v3.4h, #BF16_SHIFT
     shll    v5.4s, v5.4h, #BF16_SHIFT
     shll    v6.4s, v6.4h, #BF16_SHIFT
@@ -313,13 +320,14 @@ Lqp_group:
 Lqp_done:
     ret
 
-    .globl  _matmul4_rows
+.macro rows_fn name, wg
+    .globl  \name
     .p2align 4
-_matmul4_rows:
+\name:
     cmp     x5, x6
-    b.ge    Lq_ret
+    b.ge    Lq_ret\wg
     lsr     x8, x7, #(GROUP_SHIFT + CHUNK_SHIFT)
-    cbz     x8, Lq_ret
+    cbz     x8, Lq_ret\wg
     stp     x29, x30, [sp, #-FRAME]!
     mov     x29, sp
     stp     x19, x20, [sp, #16]
@@ -333,7 +341,11 @@ _matmul4_rows:
     stp     d14, d15, [sp, #144]
     lsr     x8, x7, #Q4_ROW_SHIFT
     lsr     x9, x7, #GROUP_SHIFT
+.if \wg == 32
     lsl     x10, x9, #1
+.else
+    mov     x10, x9
+.endif
     madd    x0, x5, x8, x0
     madd    x1, x5, x10, x1
     madd    x2, x5, x10, x2
@@ -344,7 +356,7 @@ _matmul4_rows:
     movi    v28.16b, #NIBBLE_MASK
     mov     w12, #RESID_SCALE
     dup     v31.4s, w12
-Lq_block:
+Lq_block\wg:
     sub     x12, x6, x5
     mov     x13, x0
     mov     x17, x1
@@ -362,42 +374,42 @@ Lq_block:
     zero4   v16, v17, v18, v19
     zero4   v20, v21, v22, v23
     zero4   v24, v25, v26, v27
-Lq_chunk:
+Lq_chunk\wg:
     prfm    pldl2strm, [x1]
     add     x1, x1, #CHUNK_BYTES
     gstep
     ldr     d29, [x27], #8
     ldr     d30, [x28], #8
-    reduce v8, v9, v10, v11, v24, x17, x22, 0, 1
-    reduce v12, v13, v14, v15, v25, x19, x23, 2, 3
-    reduce v16, v17, v18, v19, v26, x20, x24, 4, 5
-    reduce v20, v21, v22, v23, v27, x21, x25, 6, 7
+    reduce v8, v9, v10, v11, v24, x17, x22, 0, 1, \wg
+    reduce v12, v13, v14, v15, v25, x19, x23, 2, 3, \wg
+    reduce v16, v17, v18, v19, v26, x20, x24, 4, 5, \wg
+    reduce v20, v21, v22, v23, v27, x21, x25, 6, 7, \wg
     subs    x30, x30, #1
-    b.ne    Lq_chunk
+    b.ne    Lq_chunk\wg
     faddp   v24.4s, v24.4s, v25.4s
     faddp   v26.4s, v26.4s, v27.4s
     faddp   v24.4s, v24.4s, v26.4s
     cmp     x12, #ROWS_PER_BLOCK
-    b.lt    Lq_tail
+    b.lt    Lq_tail\wg
     str     q24, [x4], #16
     mov     x0, x16
     mov     x1, x21
     mov     x2, x25
     add     x5, x5, #ROWS_PER_BLOCK
     cmp     x5, x6
-    b.lt    Lq_block
-    b       Lq_done
-Lq_tail:
+    b.lt    Lq_block\wg
+    b       Lq_done\wg
+Lq_tail\wg:
     str     s24, [x4]
     cmp     x12, #2
-    b.lt    Lq_done
+    b.lt    Lq_done\wg
     mov     s0, v24.s[1]
     str     s0, [x4, #4]
     cmp     x12, #3
-    b.lt    Lq_done
+    b.lt    Lq_done\wg
     mov     s0, v24.s[2]
     str     s0, [x4, #8]
-Lq_done:
+Lq_done\wg:
     ldp     d14, d15, [sp, #144]
     ldp     d12, d13, [sp, #128]
     ldp     d10, d11, [sp, #112]
@@ -408,27 +420,29 @@ Lq_done:
     ldp     x21, x22, [sp, #32]
     ldp     x19, x20, [sp, #16]
     ldp     x29, x30, [sp], #FRAME
-Lq_ret:
+Lq_ret\wg:
     ret
+.endm
 
-    .globl  _matmul4_rows_batch
+.macro batch_fn name, rows, wg
+    .globl  \name
     .p2align 4
-_matmul4_rows_batch:
+\name:
     ldp     x8, x9, [sp]
     ldr     x10, [sp, #16]
     cmp     x7, x8
-    b.ge    Lb_ret
+    b.ge    Lb_ret\wg
     lsr     x11, x9, #(GROUP_SHIFT + 1)
-    cbz     x11, Lb_ret
+    cbz     x11, Lb_ret\wg
     cmp     x10, #1
-    b.lt    Lb_ret
-    b.gt    Lb_batch
+    b.lt    Lb_ret\wg
+    b.gt    Lb_batch\wg
     mov     x4, x5
     mov     x5, x7
     mov     x6, x8
     mov     x7, x9
-    b       _matmul4_rows
-Lb_batch:
+    b       \rows
+Lb_batch\wg:
     stp     x29, x30, [sp, #-BFRAME]!
     mov     x29, sp
     stp     x19, x20, [sp, #16]
@@ -448,15 +462,17 @@ Lb_batch:
     lsr     x21, x9, #Q4_ROW_SHIFT
     lsr     x22, x9, #GROUP_SHIFT
     lsl     x23, x22, #2
+.if \wg == 32
     lsl     x22, x22, #1
+.endif
     mov     x24, #4
     sub     x24, x24, x23
     movi    v28.16b, #NIBBLE_MASK
     mov     w12, #RESID_SCALE
     dup     v31.4s, w12
-Lb_rows:
+Lb_rows\wg:
     mov     x20, #0
-Lb_inputs:
+Lb_inputs\wg:
     ldr     x8, [sp, #B_ROW1]
     sub     x8, x8, x19
     madd    x9, x19, x21, x0
@@ -473,7 +489,11 @@ Lb_inputs:
     bptr    x14, x26, 1
     bptr    x15, x27, 2
     bptr    x16, x28, 3
+.if \wg == 32
     lsr     x17, x22, #2
+.else
+    lsr     x17, x22, #1
+.endif
     zero4   v8, v9, v10, v11
     zero4   v12, v13, v14, v15
     zero4   v16, v17, v18, v19
@@ -481,17 +501,17 @@ Lb_inputs:
     zero4   v24, v25, v26, v27
     movi    v29.16b, #0
     movi    v30.16b, #0
-Lb_chunk:
+Lb_chunk\wg:
     bhalf   0
-    bgroup  v24, v25
+    bgroup  v24, v25, (\wg == 32)
     bhalf   HALF_BYTES
     add     x13, x13, #CHUNK_BYTES
     add     x14, x14, #CHUNK_BYTES
     add     x15, x15, #CHUNK_BYTES
     add     x16, x16, #CHUNK_BYTES
-    bgroup  v26, v27
+    bgroup  v26, v27, 1
     subs    x17, x17, #1
-    b.ne    Lb_chunk
+    b.ne    Lb_chunk\wg
     fadd    v24.4s, v24.4s, v26.4s
     fadd    v25.4s, v25.4s, v27.4s
     stp     q24, q25, [sp, #B_SCR]
@@ -504,25 +524,25 @@ Lb_chunk:
     cmp     x5, x4
     csel    x5, x5, x4, lt
     add     x7, sp, #B_SCR
-Lb_store:
+Lb_store\wg:
     ldr     w9, [x7], #4
     str     w9, [x3]
     cmp     x8, #1
-    b.le    Lb_next
+    b.le    Lb_next\wg
     ldr     w9, [x7, #12]
     str     w9, [x3, #4]
-Lb_next:
+Lb_next\wg:
     add     x3, x3, x6
     subs    x5, x5, #1
-    b.ne    Lb_store
+    b.ne    Lb_store\wg
     add     x20, x20, #INPUTS_PER_BLOCK
     ldr     x5, [sp, #B_NBATCH]
     cmp     x20, x5
-    b.lt    Lb_inputs
+    b.lt    Lb_inputs\wg
     add     x19, x19, #ROWS_PER_PAIR
     ldr     x8, [sp, #B_ROW1]
     cmp     x19, x8
-    b.lt    Lb_rows
+    b.lt    Lb_rows\wg
     ldp     d14, d15, [sp, #144]
     ldp     d12, d13, [sp, #128]
     ldp     d10, d11, [sp, #112]
@@ -533,8 +553,14 @@ Lb_next:
     ldp     x21, x22, [sp, #32]
     ldp     x19, x20, [sp, #16]
     ldp     x29, x30, [sp], #BFRAME
-Lb_ret:
+Lb_ret\wg:
     ret
+.endm
+
+    rows_fn _matmul4_rows, 32
+    rows_fn _matmul4_rows64, 64
+    batch_fn _matmul4_rows_batch, _matmul4_rows, 32
+    batch_fn _matmul4_rows_batch64, _matmul4_rows64, 64
 
     .globl  _embed_row8
     .p2align 4
@@ -552,6 +578,34 @@ Lembed_group:
     subs    x4, x4, #1
     b.ne    Lembed_group
 Lembed_done:
+    ret
+
+    .globl  _embed_row4
+    .p2align 4
+_embed_row4:
+    udiv    x4, x4, x5
+    cbz     x4, Lembed4_done
+    lsr     x5, x5, #GROUP_SHIFT
+    movi    v28.16b, #NIBBLE_MASK
+Lembed4_group:
+    load_bf16 s30, x1
+    load_bf16 s29, x2
+    dup     v30.4s, v30.s[0]
+    dup     v29.4s, v29.s[0]
+    mov     x6, x5
+Lembed4_block:
+    ldr     q0, [x0], #16
+    ushr    v1.16b, v0.16b, #NIBBLE_BITS
+    and     v0.16b, v0.16b, v28.16b
+    zip2    v2.16b, v0.16b, v1.16b
+    zip1    v0.16b, v0.16b, v1.16b
+    embed_block v0
+    embed_block v2
+    subs    x6, x6, #1
+    b.ne    Lembed4_block
+    subs    x4, x4, #1
+    b.ne    Lembed4_group
+Lembed4_done:
     ret
 
     .globl  _dot_bf16_rows

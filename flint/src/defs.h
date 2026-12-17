@@ -38,6 +38,15 @@
 #define TOK_ASSISTANT 150004
 #define TOK_OBSERVATION 150005
 #define TOK_DEVELOPER 150018
+#define STOP_BASE TOK_BOS
+#define STOP_SPAN (TOK_DEVELOPER - TOK_BOS)
+#define STOP_MASK ((1 << (TOK_EOS - TOK_BOS)) | (1 << (TOK_USER - TOK_BOS)) | (1 << (TOK_OBSERVATION - TOK_BOS)) | (1 << (TOK_DEVELOPER - TOK_BOS)))
+
+#define MODEL_NAME "Flint"
+#define DEFAULT_MODEL "models/flint-v1.1"
+#define PROMPT_TEMPLATE "<|user|>%s<|assistant|>"
+#define TEMPLATE_HELP "<|user|>...<|assistant|>"
+#define SLIDE_REGION (N_SLIDE_LAYERS * N_KV_HEADS * SLIDE_SLOTS * HEAD_DIM * 2)
 
 #define DEFAULT_MAX_NEW 256
 #define DEFAULT_CTX 131072
@@ -169,6 +178,7 @@
 #define PROF_WAIT 16
 #define PROF_BYTES 24
 #define PROF_ROUTER_BYTES (N_EXPERTS * DIM * 2)
+#define PROF_ROUTER_NAME "router+top6"
 
 #ifdef __ASSEMBLER__
 .macro prof_lap op

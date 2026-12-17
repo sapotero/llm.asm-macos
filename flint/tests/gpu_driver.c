@@ -146,9 +146,9 @@ static void overflow(const mat *m, long nb, double k) {
 
 static void attn_case(long n, long L, long win) {
     struct {
-        uint32_t n, L, win, ks, cs, pad[3];
-        float sink[N_HEADS];
-    } a = {n, L, win, n * HEAD_DIM, (L + 1) * HEAD_DIM, {0}, {0}};
+        uint32_t n, L, win, ks, cs, hg, pad[2];
+        float sink[64];
+    } a = {n, L, win, n * HEAD_DIM, (L + 1) * HEAD_DIM, ATTN_GROUP_HEADS, {0}, {0}};
     _Static_assert(sizeof a == ATTN_ARGS, "attn args");
     long kvn = N_KV_HEADS * (a.ks + a.cs);
     float *q = gpu_alloc(2 * n * Q_DIM * 4 + 2 * kvn * 2), *out = q + n * Q_DIM;

@@ -256,10 +256,12 @@ Lblock_done:
     .globl  _attn_merge
     .p2align 4
 _attn_merge:
-    stp     x29, x30, [sp, #-48]!
+    stp     x29, x30, [sp, #-64]!
     mov     x29, sp
     stp     x19, x20, [sp, #16]
     stp     x21, x22, [sp, #32]
+    str     x23, [sp, #48]
+    lsl     x23, x4, #3
     mov     x19, x0
     mov     x20, x1
     mov     x21, x3
@@ -346,10 +348,11 @@ Lmerge_part:
     b.ne    Lmerge_part
     st1     {v16.4s, v17.4s, v18.4s, v19.4s}, [x21], #64
     add     x13, x13, #1
-    cmp     x13, #(GROUP_BYTES / 64)
+    cmp     x13, x23
     b.ne    Lmerge_out
     mov     sp, x29
+    ldr     x23, [sp, #48]
     ldp     x21, x22, [sp, #32]
     ldp     x19, x20, [sp, #16]
-    ldp     x29, x30, [sp], #48
+    ldp     x29, x30, [sp], #64
     ret

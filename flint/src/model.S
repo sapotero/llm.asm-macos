@@ -322,6 +322,7 @@ Lattn_job:
     add     x2, x2, x26, lsl #5
     ldr     x3, [x22, #32]
     add     x3, x3, x26, lsl #ATTN_GROUP_SHIFT
+    mov     x4, #ATTN_GROUP_HEADS
     bl      _attn_merge
 Lattn_next:
     add     x20, x20, #1
@@ -1138,7 +1139,8 @@ Lgat_args:
     stp     w11, w14, [x6, #8]
     ldr     x13, [x20, #LR_KV_STRIDE]
     lsr     x13, x13, #1
-    str     w13, [x6, #16]
+    mov     w14, #ATTN_GROUP_HEADS
+    stp     w13, w14, [x6, #16]
     ldr     x9, [x20, #LR_SINKS]
     ldp     q0, q1, [x9]
     ldp     q2, q3, [x9, #32]

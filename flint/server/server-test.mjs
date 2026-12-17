@@ -10,7 +10,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'flint-server-test-'))
 const log = path.join(tmp, 'prompts')
 const port = await new Promise(r => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)) }) })
 const ids = fx('tools/01.ids').toString().trim()
-const srv = spawn(process.execPath, [path.join(root, 'server/server.mjs')], {
+const srv = spawn(process.execPath, [path.join(root, '../lib/server/server.mjs'), root], {
   cwd: root, stdio: ['ignore', 'inherit', 'inherit'],
   env: { ...process.env, PORT: String(port), ENGINE: 'server/fake-engine.mjs', GRAMMAR: 'off', FAKE_TOKENS: ids, FAKE_PROMPT_LOG: log },
 })

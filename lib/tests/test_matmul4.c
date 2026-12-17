@@ -10,6 +10,9 @@ void matmul4_prep(const float *x, long in_dim, void *prep);
 void matmul4_rows(const uint8_t *w, const uint16_t *scales, const uint16_t *biases, const void *prep, float *out, long row0, long row1, long in_dim);
 void matmul4_rows_batch(const uint8_t *w, const uint16_t *scales, const uint16_t *biases, const void *preps, long prep_stride, float *out, long out_stride, long row0, long row1, long in_dim, long nbatch);
 void embed_row8(const uint8_t *w_row, const uint16_t *s_row, const uint16_t *b_row, float *out, long dim);
+void matmul4_rows64(const uint8_t *w, const uint16_t *scales, const uint16_t *biases, const void *prep, float *out, long row0, long row1, long in_dim);
+void matmul4_rows_batch64(const uint8_t *w, const uint16_t *scales, const uint16_t *biases, const void *preps, long prep_stride, float *out, long out_stride, long row0, long row1, long in_dim, long nbatch);
+void embed_row4(const uint8_t *w_row, const uint16_t *s_row, const uint16_t *b_row, float *out, long dim, long group);
 void dot_bf16_rows(const uint16_t *w, const float *x, float *out, long rows, long dim);
 void f32_to_f16(const float *src, uint16_t *dst, long n);
 
@@ -261,6 +264,40 @@ static int test_embed(void) {
     return ok;
 }
 
+static int test_group64(long in_dim) {
+    long rows = 37, groups = in_dim / 64, ps = prep_stride(in_dim), cuts[] = {0, 5, 5, 20, 37}, nbs[] = {1, 3, 8};
+    uint8_t *w = malloc(rows * in_dim / 2), *preps = aligned_alloc(64, 8 * ps);
+    uint16_t *s = malloc(rows * groups * 2), *b = malloc(rows * groups * 2), *s2 = malloc(rows * groups * 4), *b2 = malloc(rows * groups * 4);
+    float *x = malloc(in_dim * 4), *ref = malloc(8 * rows * 4), *out = malloc(8 * rows * 4);
+    for (long i = 0; i < rows * in_dim / 2; i++) w[i] = rnd();
+    for (long i = 0; i < rows * groups; i++) {
+        float sc = uni(0.001f, 0.05f);
+        s2[2 * i] = s2[2 * i + 1] = s[i] = to_bf16(sc);
+        b2[2 * i] = b2[2 * i + 1] = b[i] = to_bf16(-sc * uni(4.0f, 12.0f));
+    }
+    for (long k = 0; k < 8; k++) {
+        for (long i = 0; i < in_dim; i++) x[i] = gauss();
+        matmul4_prep(x, in_dim, preps + k * ps);
+        matmul4_rows(w, s2, b2, preps + k * ps, ref + k * rows, 0, rows, in_dim);
+    }
+    int ok = 1;
+    for (int c = 0; c < 4; c++) matmul4_rows64(w, s, b, preps, out, cuts[c], cuts[c + 1], in_dim);
+    ok &= memcmp(out, ref, rows * 4) == 0;
+    for (int n = 0; n < 3; n++) {
+        memset(out, 0xff, 8 * rows * 4);
+        for (int c = 0; c < 4; c++) matmul4_rows_batch64(w, s, b, preps, ps, out, rows, cuts[c], cuts[c + 1], in_dim, nbs[n]);
+        ok &= memcmp(out, ref, nbs[n] * rows * 4) == 0;
+    }
+    float e[1024];
+    embed_row4(w, s, b, e, 1024, 64);
+    for (long i = 0; i < 1024; i++) {
+        double q = ((i & 1) ? w[i / 2] >> 4 : w[i / 2] & 15) * bf(s[i / 64]), bi = bf(b[i / 64]);
+        ok &= close_to(e[i], q + bi, fabs(q) + fabs(bi));
+    }
+    free(w), free(preps), free(s), free(b), free(s2), free(b2), free(x), free(ref), free(out);
+    return ok;
+}
+
 static int test_dot_bf16(void) {
     long rows = 9, dim = 2051;
     uint16_t *w = malloc(rows * dim * 2);
@@ -307,6 +344,8 @@ int main(void) {
     check("matmul4_rows_batch 512", test_batch(512));
     check("matmul4_rows_batch 2048", test_batch(2048));
     check("matmul4_rows_batch 6144", test_batch(6144));
+    check("group64 2048", test_group64(2048));
+    check("group64 22016", test_group64(22016));
     check("embed_row8", test_embed());
     check("dot_bf16_rows", test_dot_bf16());
     check("f32_to_f16", test_f32_to_f16());

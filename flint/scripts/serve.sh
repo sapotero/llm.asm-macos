@@ -2,4 +2,4 @@
 set -e
 cd "$(dirname "$0")/.."
 make
-exec node server/server.mjs
+exec node ../lib/server/server.mjs

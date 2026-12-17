@@ -24,8 +24,8 @@
 #define OPT_PROFILE 112
 #define OPT_NO_GPU 120
 
-#define STOP_MASK ((1 << (TOK_EOS - TOK_BOS)) | (1 << (TOK_USER - TOK_BOS)) | (1 << (TOK_OBSERVATION - TOK_BOS)) | (1 << (TOK_DEVELOPER - TOK_BOS)))
-#define STOP_SPAN (TOK_DEVELOPER - TOK_BOS)
+#define STR_(x) #x
+#define STR(x) STR_(x)
 
 #define VARARGS 0
 #define LOCAL_VALUE 32
@@ -117,9 +117,9 @@ flag_profile:       .asciz "--profile"
 flag_no_gpu:        .asciz "--no-gpu"
 flag_help_short:    .asciz "-h"
 flag_help_long:     .asciz "--help"
-default_model:      .asciz "models/flint-v1.1"
+default_model:      .asciz DEFAULT_MODEL
 default_prompt:     .asciz "Hello!"
-prompt_template:    .asciz "<|user|>%s<|assistant|>"
+prompt_template:    .asciz PROMPT_TEMPLATE
 sysctl_p_cores:     .asciz "hw.perflevel0.physicalcpu"
 mode_write_binary:  .asciz "wb"
 newline:            .asciz "\n"
@@ -143,19 +143,19 @@ error_encode:       .asciz "cannot encode the prompt, or it has more tokens than
 error_empty:        .asciz "empty prompt"
 error_dump:         .asciz "cannot write the --dump-logits file"
 usage_text:
-    .ascii  "asm-llm (AArch64 NEON Flint, macOS)\n"
+    .ascii  "asm-llm (AArch64 NEON " MODEL_NAME ", macOS)\n"
     .ascii  "Usage: asm-llm [options]\n"
-    .ascii  "  -m <dir>             Model directory (default: models/flint-v1.1)\n"
+    .ascii  "  -m <dir>             Model directory (default: " DEFAULT_MODEL ")\n"
     .ascii  "  -p <prompt>          Prompt text (default: Hello!)\n"
-    .ascii  "  -n <count>           Max generated tokens (default: 256)\n"
+    .ascii  "  -n <count>           Max generated tokens (default: " STR(DEFAULT_MAX_NEW) ")\n"
     .ascii  "  -t <threads>         Thread count, at most 64 (default: number of P-cores)\n"
-    .ascii  "  -c <tokens>          Context length, at most 262144 (default: 131072)\n"
-    .ascii  "  --raw                Do not wrap the prompt in <|user|>...<|assistant|>\n"
+    .ascii  "  -c <tokens>          Context length, at most " STR(MAX_CTX) " (default: " STR(DEFAULT_CTX) ")\n"
+    .ascii  "  --raw                Do not wrap the prompt in " TEMPLATE_HELP "\n"
     .ascii  "  --tokens <csv>       Pass exact comma-separated token ids\n"
-    .ascii  "  --temp <float>       Temperature, 0 = greedy (default: 1.0)\n"
-    .ascii  "  --topp <float>       Top-p (default: 0.95)\n"
-    .ascii  "  --topk <int>         Top-k (default: 20)\n"
-    .ascii  "  --seed <uint>        Sampling seed (default: 42)\n"
+    .ascii  "  --temp <float>       Temperature, 0 = greedy (default: " STR(DEFAULT_TEMP) ")\n"
+    .ascii  "  --topp <float>       Top-p (default: " STR(DEFAULT_TOPP) ")\n"
+    .ascii  "  --topk <int>         Top-k (default: " STR(DEFAULT_TOPK) ")\n"
+    .ascii  "  --seed <uint>        Sampling seed (default: " STR(DEFAULT_SEED) ")\n"
     .ascii  "  --print-tokens       Print PROMPT_TOKENS and GEN_TOKENS to stderr\n"
     .ascii  "  --dump-logits <path> Write the fp32 logits after the prompt to a file\n"
     .ascii  "  --serve-stdio        Serve requests on stdin/stdout\n"
@@ -514,8 +514,8 @@ Lmain_decode_token:
     load_address x8, gen_ids
     str     w24, [x8, generated, lsl #2]
     add     generated, generated, #1
-    mov     w9, #(TOK_BOS & 0xFFFF)
-    movk    w9, #(TOK_BOS >> 16), lsl #16
+    mov     w9, #(STOP_BASE & 0xFFFF)
+    movk    w9, #(STOP_BASE >> 16), lsl #16
     sub     w9, w24, w9
     cmp     w9, #STOP_SPAN
     b.hi    Lmain_emit

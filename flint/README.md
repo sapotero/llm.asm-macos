@@ -1,8 +1,8 @@
 # Flint on Apple Silicon
 
-An inference engine for Flint, a 40B-parameter mixture-of-experts model with 4-bit weights, written in AArch64 assembly. Prompt processing runs on the GPU through Metal kernels driven from the assembly host; decode runs on the CPU. `server/server.mjs` puts an OpenAI-compatible HTTP API in front of the engine.
+An inference engine for Flint, a 40B-parameter mixture-of-experts model with 4-bit weights, written in AArch64 assembly. Prompt processing runs on the GPU through Metal kernels driven from the assembly host; decode runs on the CPU. `../lib/server/server.mjs` puts an OpenAI-compatible HTTP API in front of the engine.
 
-The model-independent kernels live in [`../lib/`](../lib) and are linked as `lib/build/libasmllm.a`; `flint/` holds only what is specific to Flint (see [Layout](#layout)).
+The model-independent kernels live in [`../lib/`](../lib) and are linked as `lib/build/libasmllm.a`; the command line, server protocol and profiler (`../lib/engine/`) and the HTTP server (`../lib/server/`) are shared too; `flint/` holds only what is specific to Flint (see [Layout](#layout)).
 
 Back to the [repository README](../README.md). Commands below run from `flint/`. Before changing the code, read [RISKS.md](RISKS.md); the measured changes behind the current design are in [docs/experiments-cpu.md](docs/experiments-cpu.md) and [docs/experiments-gpu.md](docs/experiments-gpu.md).
 
@@ -41,7 +41,7 @@ PROMPT='Explain RoPE in two sentences.' N=128 scripts/run.sh --temp 0
 
 `scripts/run.sh` builds, then runs `build/asm-llm -m "${MODEL:-models/flint-v1.1}" -p "${PROMPT:-Hello!}" -n "${N:-256}"`, adds `-t "$T"` when `T` is set, and passes further arguments on. The answer goes to stdout, the `[asm-llm] prefill: ...` and `[asm-llm] decode : ...` timing lines to stderr. Generation stops at a stop token (ids 150001, 150003, 150005, 150018), at `-n`, or at the end of the context.
 
-Flags, from the usage text in `src/main.S`:
+Flags, from the usage text in `../lib/engine/main.S`:
 
 - `-m <dir>` model directory, default `models/flint-v1.1`
 - `-p <prompt>` prompt text, default `Hello!`
@@ -63,7 +63,7 @@ Flags, from the usage text in `src/main.S`:
 
 ## Server and API
 
-`scripts/serve.sh` (or `make serve`) builds and runs `node server/server.mjs`. The server uses only the Node standard library, listens on `127.0.0.1`, and runs one engine child, `ENGINE` (default `build/asm-llm`) with `MODEL` (default `models/flint-v1.1`). `CTX` sets the context size in tokens (default 131072, at most 262144). Requests are served one at a time.
+`scripts/serve.sh` (or `make serve`) builds and runs `node ../lib/server/server.mjs`, which loads `server/chat.mjs` from the model directory given as its argument (default: the current directory). The server uses only the Node standard library, listens on `127.0.0.1`, and runs one engine child, `ENGINE` (default `build/asm-llm`) with `MODEL` (default `models/flint-v1.1`). `CTX` sets the context size in tokens (default 131072, at most 262144). Requests are served one at a time.
 
 - `GET /v1/models` lists one model, `flint`.
 - `POST /v1/chat/completions` accepts `messages`, `tools`, `tool_choice` (`auto`, `none`, `required` or a named function), `response_format` (`text`, `json_object`, `json_schema`), `stream` with `stream_options.include_usage`, `max_tokens` or `max_completion_tokens` (default 4096), `n` (1 to 128), `temperature`, `top_p`, `top_k`, `seed`, `presence_penalty`, `frequency_penalty`, `stop` (a string or up to 4), `logprobs` and `top_logprobs` (0 to 20).
@@ -80,9 +80,9 @@ curl -s http://127.0.0.1:11600/v1/chat/completions -H 'content-type: application
 }'
 ```
 
-Every chat completion is constrained token by token by `server/grammar.mjs`. An assistant turn may open with reasoning in `<think>`, continues with text or with JSON as `response_format` asks, and ends with a stop token or with tool calls, as `tool_choice` allows. Tool names and argument keys must match exactly. For tools marked `strict: true`, argument values are checked against the schema and a call closes only after all `required` keys. Supported schema keywords: `type`, `properties`, `required`, `items`, `enum`, `const`, `anyOf`, `description`, `title`, `additionalProperties`. `GRAMMAR=off` turns the constraints off; `tool_choice` `required`, a named function, or a `response_format` other than `text` then return 400.
+Every chat completion is constrained token by token by `server/grammar.mjs` (exported through `server/chat.mjs`). An assistant turn may open with reasoning in `<think>`, continues with text or with JSON as `response_format` asks, and ends with a stop token or with tool calls, as `tool_choice` allows. Tool names and argument keys must match exactly. For tools marked `strict: true`, argument values are checked against the schema and a call closes only after all `required` keys. Supported schema keywords: `type`, `properties`, `required`, `items`, `enum`, `const`, `anyOf`, `description`, `title`, `additionalProperties`. `GRAMMAR=off` turns the constraints off; `tool_choice` `required`, a named function, or a `response_format` other than `text` then return 400.
 
-The server drives `build/asm-llm --serve-stdio` through a line protocol (`src/serve.S`): a `G` request line, then `P`, one `T` line plus raw bytes per token and a closing `E` (or `X` on error); with constraints on, the engine asks `N` before each token and reads an `M` bitmask or a `C` cancel. `SIGUSR1` cancels. The engine keeps the caches of the last request and reuses them when the next prompt starts the same way. A request cancelled during decode keeps them too; a cancel during prompt processing drops everything past the last snapshot, the sliding caches saved at the end of a prompt.
+The server drives `build/asm-llm --serve-stdio` through a line protocol (`../lib/engine/serve.S`): a `G` request line, then `P`, one `T` line plus raw bytes per token and a closing `E` (or `X` on error); with constraints on, the engine asks `N` before each token and reads an `M` bitmask or a `C` cancel. `SIGUSR1` cancels. The engine keeps the caches of the last request and reuses them when the next prompt starts the same way. A request cancelled during decode keeps them too; a cancel during prompt processing drops everything past the last snapshot, the sliding caches saved at the end of a prompt.
 
 ## How it works
 
@@ -166,8 +166,10 @@ Agreement with rec at temperature 0: identical text over 48 tokens on the 300-to
 ## Layout
 
 - `../lib/`: the model-independent kernels, built by `make -C ../lib` into `../lib/build/libasmllm.a`: `matmul4.S`, `attn.S`, `threads.S`, `gpu.S` with `gpu.metal`, `math.S` and `sample.S` (vector math and sampling), `tokenizer.S` (BPE over a `tokenizer.bin` index); shared constants in `lib.h`, kernel tests in `tests/`. `make` and `make clean` in `flint/` build and clean it too.
-- `src/`: the Flint engine. `defs.h` model constants (includes `lib.h`), `main.S` command line, `load.S` weight loading, `model.S` forward pass, `serve.S` engine protocol, `prof.S` profiler, `pretok.S` and `unicode_tables.S` pre-tokenizer.
-- `server/`: HTTP server, grammar, their tests and a fake engine.
+- `../lib/engine/`: `main.S` command line, `serve.S` engine protocol, `prof.S` profiler; assembled per model with `-Isrc` against the model's `defs.h` into `build/`.
+- `../lib/server/server.mjs`: the HTTP server; `../lib/scripts/req.mjs`: one streamed request with timings, used by `bench.sh`.
+- `src/`: the Flint engine. `defs.h` model constants (includes `lib.h`), `load.S` weight loading, `model.S` forward pass, `pretok.S` and `unicode_tables.S` pre-tokenizer.
+- `server/`: `chat.mjs` (chat template, tool-call parser, model name and port), grammar, their tests and a fake engine.
 - `scripts/`: `prepare.sh`, `download.sh`, `run.sh`, `serve.sh`, `check.sh`, `bench.sh`.
 - `tests/`: C drivers, Node tests, fixtures.
 - `tools/`: tokenizer index builder, Unicode table generator (`make unicode`), reference pre-tokenizer.
@@ -176,20 +178,23 @@ Agreement with rec at temperature 0: identical text over 48 tokens on the 300-to
 
 A new model gets its own directory next to `flint/` and supplies:
 
-- `src/defs.h` with the model constants, including `../../lib/lib.h`. `attn.S` and `gpu.metal` assume heads of 128 in groups of 8 query heads per key/value head (`ATTN_HEAD_DIM`, `ATTN_GROUP_HEADS`).
+- `src/defs.h` with the model constants, including `../../lib/lib.h`. `attn.S` and `gpu.metal` assume heads of 128 in groups of at most 8 query heads per key/value head (`ATTN_HEAD_DIM`, `ATTN_GROUP_HEADS`); `_attn_merge` and the `attn` kernel take the number of heads per group.
 - A loader that maps the weights and allocates the activation and cache arena (`load.S` here).
 - The forward pass (`model.S` here), built from the library calls below.
-- `_pretok_split`, the model's pre-tokenizer; `_tok_encode` calls it for each piece of text outside the added tokens. `_tok_load` reads `tokenizer.bin` in the format `tools/tokidx.mjs` writes.
-- A `Makefile` that runs `$(MAKE) -C ../lib` and links its objects with `../lib/build/libasmllm.a` and `-framework Metal -framework Foundation -lobjc`.
+- `_pretok_split`, the model's pre-tokenizer; `_tok_encode` calls it for each piece of text outside the added tokens. `_tok_load` reads `tokenizer.bin` in the format `lib/tools/tokidx.mjs` writes.
+- In `defs.h`, the values the shared engine reads: `VOCAB`, `MAX_CTX`, `DEFAULT_*`, `MAX_TOP_LOGPROBS`, `MASK_BYTES`; stop tokens as `STOP_BASE`, `STOP_SPAN` and `STOP_MASK` (bit `i` stops on token `STOP_BASE + i`, `STOP_SPAN` < 32); `MODEL_NAME`, `DEFAULT_MODEL`, `PROMPT_TEMPLATE` (one `%s`) and `TEMPLATE_HELP` for the command line; `SLIDE_REGION` with `CTX_K_SLIDE`, `CTX_V_SLIDE` (cache bytes the server snapshots after each prompt); `CTX_LOGITS`, `CTX_CTX`; the `PROF_*` op ids, `PROF_ROUTER_BYTES`, `PROF_ROUTER_NAME` and the `prof_lap` macro.
+- From `load.S` and `model.S`: `_model_load`, `_model_gpu_init`, `_model_block_len`, `_model_forward`, `_model_forward_block`, `_g_ctx`, `_g_cancel`.
+- `server/chat.mjs` exporting `name`, `port`, `model` (default model directory), `render(body, tools)` (request to prompt text), `parser(chat, tools, stops, onStop)` (token stream to `content`, `reasoning_content` and `tool_calls` deltas), and optionally `loadVocab` and `createMatcher` for constrained decoding.
+- A `Makefile` that runs `$(MAKE) -C ../lib`, assembles `src/*.S` and `../lib/engine/*.S` with `-Isrc` (`vpath %.S src $(LIB)/engine`), and links them with `../lib/build/libasmllm.a` and `-framework Metal -framework Foundation -lobjc`; `make serve` runs `node ../lib/server/server.mjs`.
 
 From `libasmllm.a` it gets:
 
-- 4-bit matrix products: `_matmul4_prep`, `_matmul4_rows`, `_matmul4_rows_batch`, `_embed_row8`, `_dot_bf16_rows`, `_f32_to_f16`.
+- 4-bit matrix products: `_matmul4_prep`, `_matmul4_rows`, `_matmul4_rows_batch` (quantization group 32), `_matmul4_rows64`, `_matmul4_rows_batch64` (group 64), `_embed_row8`, `_embed_row4`, `_dot_bf16_rows`, `_f32_to_f16`.
 - Vector math: `_exp_f32`, `_silu_mul_f32`, `_rmsnorm_f32`, `_vec_add_f32`, `_saxpy_f32`, `_sigmoid_f32`, `_rope_half_f32`, `_sumexp_f32`, `_topk_f32`, `_topk_route`.
 - Attention over an fp16 cache: `_attn_block`, `_attn_merge`.
 - Sampling: `_sample_token`, `_apply_penalties`, `_apply_mask`, `_top_logprobs`.
 - Thread pool: `_pool_init`, `_pool_run`, `_pool_prof`.
-- Metal: `_gpu_init`, `_gpu_alloc`, `_gpu_begin`, `_gpu_matmul4`, `_gpu_attn`, `_gpu_router`, `_gpu_commit`, `_gpu_wait`, `_gpu_commit_wait`.
+- Metal: `_gpu_init`, `_gpu_alloc`, `_gpu_begin`, `_gpu_matmul4`, `_gpu_matmul4_64`, `_gpu_attn`, `_gpu_router`, `_gpu_commit`, `_gpu_wait`, `_gpu_commit_wait`.
 - Tokenizer: `_tok_load`, `_tok_encode`, `_tok_bytes`.
 
 ## Links

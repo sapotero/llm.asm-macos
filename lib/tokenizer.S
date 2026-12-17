@@ -27,7 +27,6 @@
 #define HT_MERGED 8
 #define HT_RANK 12
 #define HT_ENTRY_SHIFT 4
-#define HT_HASH_SHIFT 45
 #define HT_FIB_W0 0x7C15
 #define HT_FIB_W1 0x7F4A
 #define HT_FIB_W2 0x79B9
@@ -450,12 +449,16 @@ Lbpe_relink:
     b       Lbpe_pop
 Lbpe_done:
     mov     pos, #0
+    ldr     x4, [x26, #T_NTOK]
 Lseg_copy:
+    ldr     w12, [tokens, pos, lsl #2]
+    cmp     x12, x4
+    b.hs    Lseg_expand
     cmp     x23, x22
     b.ge    Lseg_fail
-    ldr     w12, [tokens, pos, lsl #2]
     str     w12, [x21, x23, lsl #2]
     add     x23, x23, #1
+Lseg_step:
     ldr     w10, [next_of, pos, lsl #2]
     cmp     pos, count
     b.lo    Lseg_copy
@@ -477,6 +480,23 @@ Lseg_ret:
 Lseg_empty:
     mov     x0, #0
     ret
+Lseg_expand:
+    ldr     x5, [x26, #T_OFFS]
+    add     x5, x5, x12, lsl #2
+    ldp     w13, w14, [x5]
+    ldr     x5, [x26, #T_BYTES]
+    ldr     x6, [x26, #T_B2T]
+Lseg_expand_byte:
+    cmp     x23, x22
+    b.ge    Lseg_fail
+    ldrb    w15, [x5, x13]
+    ldr     w15, [x6, x15, lsl #2]
+    str     w15, [x21, x23, lsl #2]
+    add     x23, x23, #1
+    add     x13, x13, #1
+    cmp     x13, x14
+    b.lo    Lseg_expand_byte
+    b       Lseg_step
 
 Lbpe_rank:
     mov     rank, #-1
@@ -487,7 +507,8 @@ Lbpe_rank:
     ldr     w13, [tokens, right, lsl #2]
     orr     pair_key, x13, x12, lsl #32
     mul     slot, pair_key, fib_mult
-    lsr     slot, slot, #HT_HASH_SHIFT
+    clz     scratch, slot_mask
+    lsr     slot, slot, scratch
 Lbpe_probe:
     add     entry, merge_table, slot, lsl #HT_ENTRY_SHIFT
     ldr     rank, [entry, #HT_RANK]
