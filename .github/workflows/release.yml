@@ -1,7 +1,8 @@
 name: release
 
 on:
-  pull_request:
+  push:
+    branches: ['**']
   release:
     types: [published]
   workflow_dispatch:
