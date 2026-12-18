@@ -14,33 +14,6 @@ One reusable engine and three models with three different architectures:
 
 All numbers below: Apple M4 Pro (10 P-cores, 4 E-cores), 48 GB, High Power mode, the same model and prompts on both sides.
 
-## The engine
-
-`lib/` holds everything that does not depend on the model. A model directory adds only what differs: constants, tensor table, forward pass, pre-tokenizer and chat template.
-
-```mermaid
-flowchart LR
-  client["OpenAI client<br/>opencode, curl"] --> server
-  subgraph lib ["lib/ - shared engine"]
-    server["HTTP server<br/>streaming, tool calls"] --> cli["command line<br/>and serve loop"]
-    cpu["CPU kernels in assembly<br/>matmul, attention, sampling,<br/>thread pool, tokenizer"]
-    gpu["Metal host in assembly<br/>GPU kernels"]
-  end
-  subgraph model ["flint/ or nanbeige/ - only what differs"]
-    fwd["constants, tensor table,<br/>forward pass, pre-tokenizer,<br/>chat template"]
-  end
-  cli --> fwd
-  fwd --> cpu
-  fwd --> gpu
-```
-
-- CPU kernels use the NEON dot-product and I8MM instructions, one worker per P-core.
-- The Metal host calls the GPU from assembly through `objc_msgSend`; weights and caches are wrapped as GPU buffers without copying.
-- The server speaks the OpenAI API: streaming, tool calls, and for Flint output constrained to a JSON schema.
-- Works as a local model for [opencode](https://opencode.ai).
-
-Flint and Nanbeige link `lib/`. Qwen3-0.6B, the first model, carries its own 8-bit kernels in `src/`. To add a model, see [Adding another model](flint/README.md#adding-another-model).
-
 ## Qwen3-0.6B
 
 Dense transformer on the CPU: 28 layers, hidden size 1024, vocabulary 151,936, Q8_0 weights (639 MB), context up to 4096 tokens. Prompts run in blocks of 64 tokens on `smmla`.
