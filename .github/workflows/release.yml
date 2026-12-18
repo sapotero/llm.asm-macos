@@ -1,0 +1,48 @@
+name: release
+
+on:
+  pull_request:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to build and attach the archive to
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      ARCHIVE: llm.asm-macos-arm64.tar.gz
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+      - name: Build
+        run: make && make build/gguf2asmbin && make -C flint && make -C nanbeige
+      - name: Smoke
+        run: build/asm-llm -h && flint/build/asm-llm -h && nanbeige/build/asm-llm -h
+      - name: Package
+        run: >
+          tar -czf "$ARCHIVE" -s ',^,llm.asm-macos/,'
+          LICENSE lib/LICENSE.mlx
+          build/asm-llm build/gguf2asmbin scripts/run.sh server/server.mjs
+          lib/server/server.mjs lib/tools/tokidx.mjs
+          flint/build/asm-llm flint/server/chat.mjs flint/server/grammar.mjs flint/scripts/download.sh flint/opencode.jsonc
+          nanbeige/build/asm-llm nanbeige/server/chat.mjs nanbeige/scripts/download.sh nanbeige/opencode.jsonc
+      - name: Attach to the release
+        if: env.TAG != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" "$ARCHIVE" --clobber
+      - name: Keep as a run artifact
+        if: env.TAG == ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: llm.asm-macos-arm64
+          path: ${{ env.ARCHIVE }}

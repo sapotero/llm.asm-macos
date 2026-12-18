@@ -14,6 +14,29 @@ One reusable engine and three models with three different architectures:
 
 All numbers below: Apple M4 Pro (10 P-cores, 4 E-cores), 48 GB, High Power mode, the same model and prompts on both sides.
 
+## Prebuilt binaries
+
+Every release carries `llm.asm-macos-arm64.tar.gz` with the three engines built by CI, so `clang` and `make` are not needed. Fetch it with `curl`: a browser download carries the quarantine attribute, and the unsigned binaries then start only after `xattr -dr com.apple.quarantine llm.asm-macos`.
+
+```sh
+curl -L https://github.com/sapotero/llm.asm-macos/releases/latest/download/llm.asm-macos-arm64.tar.gz | tar xz
+cd llm.asm-macos
+```
+
+Qwen3-0.6B:
+
+```sh
+mkdir -p models && curl -fL -o models/Qwen3-0.6B-Q8_0.gguf https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q8_0.gguf
+build/gguf2asmbin models/Qwen3-0.6B-Q8_0.gguf models/qwen3-0.6b-q8_0.asmbin && scripts/run.sh
+```
+
+Flint and Nanbeige (Node 20 or later, 32 GB of memory):
+
+```sh
+cd flint && scripts/download.sh && node ../lib/tools/tokidx.mjs models/flint-v1.1 && node ../lib/server/server.mjs
+cd nanbeige && scripts/download.sh && node ../lib/tools/tokidx.mjs models/nanbeige-4.3-33b && node ../lib/server/server.mjs
+```
+
 ## Qwen3-0.6B
 
 Dense transformer on the CPU: 28 layers, hidden size 1024, vocabulary 151,936, Q8_0 weights (639 MB), context up to 4096 tokens. Prompts run in blocks of 64 tokens on `smmla`.
@@ -80,7 +103,7 @@ Needs 32 GB of memory and Node 20 or later; serves on `http://127.0.0.1:11601/v1
 
 ## Requirements
 
-An Apple Silicon Mac with the Command Line Tools (`clang`, `make`). `node docs/charts.mjs` redraws the charts from the numbers in that file.
+An Apple Silicon Mac with FEAT_DotProd, FEAT_FP16 and FEAT_I8MM; to build from source, the Command Line Tools (`clang`, `make`). `node docs/charts.mjs` redraws the charts from the numbers in that file.
 
 ## Links
 
