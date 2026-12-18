@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 856 302" width="856" height="302" role="img" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, sans-serif" font-size="12">
+<title>nanbeige: llm.asm-macos against mlx-lm</title>
+<rect x="132" y="6" width="10" height="10" rx="2" fill="#257de0"/><text x="148" y="15" fill="#191919">llm.asm-macos</text>
+<rect x="252" y="6" width="10" height="10" rx="2" fill="#f47230"/><text x="268" y="15" fill="#191919">mlx-lm</text>
+<text x="120" y="91" text-anchor="end" fill="#191919">402-token chat</text>
+<text x="120" y="137" text-anchor="end" fill="#191919">2517-token chat</text>
+<text x="120" y="183" text-anchor="end" fill="#191919">9946-token chat</text>
+<text x="120" y="229" text-anchor="end" fill="#191919">file edit</text>
+<text x="120" y="275" text-anchor="end" fill="#191919">prose</text>
+<text x="132" y="48" font-size="13" font-weight="600" fill="#191919">Decode, tok/s<tspan dx="8" font-weight="400" font-size="12" fill="#666666">higher is better</tspan></text>
+<path d="M131.5 64V294" stroke="#c2c2c2"/>
+<path d="M132 72h112.03190342746282a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H132z" fill="#257de0"/>
+<text x="254.03190342746282" y="83" font-weight="600" fill="#191919">18.69</text>
+<path d="M132 88h76.83121362362577a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H132z" fill="#f47230"/>
+<text x="218.83121362362579" y="99" fill="#191919">13.02</text>
+<path d="M132 118h83.10153050226342a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H132z" fill="#257de0"/>
+<text x="225.10153050226342" y="129" font-weight="600" fill="#191919">14.03</text>
+<path d="M132 134h72.05087303298124a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H132z" fill="#f47230"/>
+<text x="214.05087303298126" y="145" fill="#191919">12.25</text>
+<path d="M132 164h71.80254365164907a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H132z" fill="#257de0"/>
+<text x="213.80254365164907" y="175" font-weight="600" fill="#191919">12.21</text>
+<path d="M132 180h64.97348566501401a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H132z" fill="#f47230"/>
+<text x="206.973485665014" y="191" fill="#191919">11.11</text>
+<path d="M132 210h284a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H132z" fill="#257de0"/>
+<text x="426" y="221" font-weight="600" fill="#191919">46.39</text>
+<path d="M132 226h73.66501401164044a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H132z" fill="#f47230"/>
+<text x="215.66501401164044" y="237" fill="#191919">12.51</text>
+<path d="M132 256h81.67363655960337a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H132z" fill="#257de0"/>
+<text x="223.67363655960338" y="267" font-weight="600" fill="#191919">13.80</text>
+<path d="M132 272h75.6516490622979a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H132z" fill="#f47230"/>
+<text x="217.6516490622979" y="283" fill="#191919">12.83</text>
+<text x="506" y="48" font-size="13" font-weight="600" fill="#191919">Time to first token, s<tspan dx="8" font-weight="400" font-size="12" fill="#666666">lower is better</tspan></text>
+<path d="M505.5 64V294" stroke="#c2c2c2"/>
+<path d="M506 72h7.03728813559322a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H506z" fill="#257de0"/>
+<text x="523.0372881355933" y="83" font-weight="600" fill="#191919">4.07</text>
+<path d="M506 88h6.250847457627117a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H506z" fill="#f47230"/>
+<text x="522.2508474576271" y="99" fill="#191919">3.78</text>
+<path d="M506 118h64.33898305084745a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H506z" fill="#257de0"/>
+<text x="580.3389830508474" y="129" font-weight="600" fill="#191919">25.2</text>
+<path d="M506 134h62.98305084745762a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H506z" fill="#f47230"/>
+<text x="578.9830508474577" y="145" fill="#191919">24.7</text>
+<path d="M506 164h284a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H506z" fill="#257de0"/>
+<text x="800" y="175" font-weight="600" fill="#191919">106.2</text>
+<path d="M506 180h280.7457627118644a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H506z" fill="#f47230"/>
+<text x="796.7457627118645" y="191" fill="#191919">105.0</text>
+<path d="M506 210h44a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H506z" fill="#257de0"/>
+<text x="560" y="221" font-weight="600" fill="#191919">17.7</text>
+<path d="M506 226h41.01694915254238a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H506z" fill="#f47230"/>
+<text x="557.0169491525423" y="237" fill="#191919">16.6</text>
+<text x="514" y="275" fill="#666666">not measured</text>
+</svg>

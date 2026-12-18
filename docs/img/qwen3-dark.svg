@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 856 210" width="856" height="210" role="img" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, sans-serif" font-size="12">
+<title>qwen3: llm.asm-macos against llama.cpp</title>
+<rect x="132" y="6" width="10" height="10" rx="2" fill="#338ced"/><text x="148" y="15" fill="#efefef">llm.asm-macos</text>
+<rect x="252" y="6" width="10" height="10" rx="2" fill="#e76624"/><text x="268" y="15" fill="#efefef">llama.cpp</text>
+<text x="120" y="91" text-anchor="end" fill="#efefef">1 thread</text>
+<text x="120" y="137" text-anchor="end" fill="#efefef">4 threads</text>
+<text x="120" y="183" text-anchor="end" fill="#efefef">14 threads</text>
+<text x="132" y="48" font-size="13" font-weight="600" fill="#efefef">Decode, tok/s<tspan dx="8" font-weight="400" font-size="12" fill="#9c9c9c">higher is better</tspan></text>
+<path d="M131.5 64V202" stroke="#474747"/>
+<path d="M132 72h99.00690685084935a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H132z" fill="#338ced"/>
+<text x="241.00690685084936" y="83" font-weight="600" fill="#efefef">95.80</text>
+<path d="M132 88h75.28736232966212a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H132z" fill="#e76624"/>
+<text x="217.28736232966213" y="99" fill="#efefef">73.74</text>
+<path d="M132 118h284a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H132z" fill="#338ced"/>
+<text x="426" y="129" font-weight="600" fill="#efefef">267.85</text>
+<path d="M132 134h163.4668657830875a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H132z" fill="#e76624"/>
+<text x="305.46686578308754" y="145" fill="#efefef">155.75</text>
+<path d="M132 164h268.8070188538361a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H132z" fill="#338ced"/>
+<text x="410.8070188538361" y="175" font-weight="600" fill="#efefef">253.72</text>
+<path d="M132 180h106.20018667164456a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H132z" fill="#e76624"/>
+<text x="248.20018667164456" y="191" fill="#efefef">102.49</text>
+<text x="506" y="48" font-size="13" font-weight="600" fill="#efefef">Prompt processing, tok/s<tspan dx="8" font-weight="400" font-size="12" fill="#9c9c9c">higher is better</tspan></text>
+<path d="M505.5 64V202" stroke="#474747"/>
+<path d="M506 72h35.940392984307a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H506z" fill="#338ced"/>
+<text x="551.940392984307" y="83" font-weight="600" fill="#efefef">252.39</text>
+<path d="M506 88h30.656468416194116a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H506z" fill="#e76624"/>
+<text x="546.6564684161941" y="99" fill="#efefef">219.00</text>
+<path d="M506 118h143.22827377027562a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H506z" fill="#338ced"/>
+<text x="659.2282737702756" y="129" font-weight="600" fill="#efefef">930.36</text>
+<path d="M506 134h125.52499010945536a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H506z" fill="#e76624"/>
+<text x="641.5249901094553" y="145" fill="#efefef">818.49</text>
+<path d="M506 164h284a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H506z" fill="#338ced"/>
+<text x="800" y="175" font-weight="600" fill="#efefef">1819.92</text>
+<path d="M506 180h157.28234208097058a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H506z" fill="#e76624"/>
+<text x="673.2823420809706" y="191" fill="#efefef">1019.17</text>
+</svg>
