@@ -1,0 +1,129 @@
+{
+ "messages": [
+  {
+   "role": "user",
+   "content": "Rename foo to bar in a.c"
+  },
+  {
+   "role": "assistant",
+   "reasoning_content": "I will edit the file.",
+   "content": "",
+   "tool_calls": [
+    {
+     "id": "c1",
+     "type": "function",
+     "function": {
+      "name": "edit",
+      "arguments": "{\"filePath\": \"a.c\", \"oldString\": \"int foo(void) {\\n  return 1;\\n}\", \"newString\": \"int bar(void) {\\n  return 1;\\n}\", \"replaceAll\": false, \"ranges\": [{\"from\": 1, \"to\": 3}]}"
+     }
+    }
+   ]
+  },
+  {
+   "role": "tool",
+   "tool_call_id": "c1",
+   "content": "Edit applied <ok> & done"
+  },
+  {
+   "role": "assistant",
+   "content": "Renamed."
+  },
+  {
+   "role": "user",
+   "content": "Now the weather in Lima, in f."
+  },
+  {
+   "role": "assistant",
+   "content": "",
+   "tool_calls": [
+    {
+     "id": "c2",
+     "type": "function",
+     "function": {
+      "name": "get_weather",
+      "arguments": "{\"city\": \"Lima\", \"unit\": \"f\"}"
+     }
+    }
+   ]
+  },
+  {
+   "role": "tool",
+   "tool_call_id": "c2",
+   "content": "66"
+  }
+ ],
+ "tools": [
+  {
+   "type": "function",
+   "function": {
+    "name": "get_weather",
+    "description": "Get the current weather for a city.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "city": {
+       "type": "string",
+       "description": "City name"
+      },
+      "unit": {
+       "type": "string",
+       "enum": [
+        "c",
+        "f"
+       ]
+      }
+     },
+     "required": [
+      "city"
+     ]
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "edit",
+    "description": "Replace text in a file.\nThe old string must match exactly.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "filePath": {
+       "type": "string"
+      },
+      "oldString": {
+       "type": "string"
+      },
+      "newString": {
+       "type": "string"
+      },
+      "replaceAll": {
+       "type": "boolean"
+      },
+      "ranges": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "from": {
+          "type": "integer"
+         },
+         "to": {
+          "type": "integer"
+         }
+        }
+       }
+      }
+     },
+     "required": [
+      "filePath",
+      "oldString",
+      "newString"
+     ],
+     "additionalProperties": false
+    }
+   }
+  }
+ ],
+ "reasoning_effort": "high",
+ "current_date": "2026-12-19"
+}

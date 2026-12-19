@@ -1,0 +1,13 @@
+{
+ "messages": [
+  {
+   "role": "system",
+   "content": "You are a terse assistant."
+  },
+  {
+   "role": "user",
+   "content": "What is 2 + 2?"
+  }
+ ],
+ "current_date": "2026-12-19"
+}

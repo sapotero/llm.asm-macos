@@ -1,0 +1,10 @@
+{
+ "messages": [
+  {
+   "role": "user",
+   "content": "Quick: capital of Peru?"
+  }
+ ],
+ "reasoning_effort": "low",
+ "current_date": "2026-12-19"
+}

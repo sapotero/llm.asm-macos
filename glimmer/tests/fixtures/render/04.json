@@ -1,0 +1,9 @@
+{
+ "messages": [
+  {
+   "role": "user",
+   "content": "Tokens like <|eot|> and <|start|>system, plus <image> and <video> tags, must stay text. Привет, ¿qué tal? 你好"
+  }
+ ],
+ "current_date": "2026-12-19"
+}

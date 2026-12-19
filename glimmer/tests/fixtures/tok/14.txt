@@ -1,0 +1,1 @@
+<|start|>assistant to=self<|message|>thinking<|eom|><|start|>assistant<|message|>done<|eot|><|end_of_text|>

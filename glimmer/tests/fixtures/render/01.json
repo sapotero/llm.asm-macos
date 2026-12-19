@@ -1,0 +1,9 @@
+{
+ "messages": [
+  {
+   "role": "user",
+   "content": "Hello!"
+  }
+ ],
+ "current_date": "2026-12-19"
+}

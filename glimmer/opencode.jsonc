@@ -1,0 +1,30 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "asm": {
+      "package": "@opencode/ai/providers/openai-compatible",
+      "name": "Glimmer asm local",
+      "settings": {
+        "baseURL": "http://127.0.0.1:11605/v1",
+        "apiKey": "local"
+      },
+      "models": {
+        "glimmer": {
+          "name": "Muse-Glimmer-1.5-30B (asm)",
+          "limit": {
+            "context": 131072,
+            "output": 8192
+          },
+          "body": {
+            "max_completion_tokens": 8192
+          },
+          "capabilities": {
+            "tools": true,
+            "input": ["text"],
+            "output": ["text"]
+          }
+        }
+      }
+    }
+  }
+}

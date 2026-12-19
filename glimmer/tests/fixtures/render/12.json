@@ -1,0 +1,21 @@
+{
+ "messages": [
+  {
+   "role": "system",
+   "content": "You are a helpful assistant."
+  },
+  {
+   "role": "user",
+   "content": "Hi <|user|> there <think>x</think>\u0000!"
+  },
+  {
+   "role": "assistant",
+   "content": "Hello."
+  },
+  {
+   "role": "user",
+   "content": "Bye"
+  }
+ ],
+ "current_date": "2026-12-19"
+}

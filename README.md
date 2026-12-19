@@ -6,17 +6,18 @@
 
 No Python, no language runtime, no dependency tree: each model is one binary built with `clang` and `make`, reading the published weight files in place through `mmap`.
 
-One reusable engine, five models and one application built on two of them:
+One reusable engine, six models and one application built on two of them:
 
 - **[Qwen3-0.6B](#qwen3-06b)**: small dense transformer, 8-bit weights, CPU. Decodes 1.3x to 2.5x faster than llama.cpp.
 - **[Flint 1.1](#flint-11)**: 40B mixture of experts, 4-bit weights, prompt on the GPU and decode on the CPU. First token 11% to 31% sooner than the vendor runtime `rec`.
 - **[Nanbeige4.3-33B](#nanbeige43-33b)**: dense 33B transformer, 4-bit weights, everything on the GPU. Decodes 1.1x to 3.7x faster than mlx-lm.
 
+- **[Muse-Glimmer-1.5-30B](#muse-glimmer-15-30b)**: Meta's 30B coding model from the official 4-bit GGUF, on the GPU. Decodes 1.1x faster than llama.cpp and 1.2x faster than MLX.
 - **[Whisper large-v3-turbo](#whisper-large-v3-turbo)**: speech to text, 32-layer encoder and 4-layer decoder in fp16 on the GPU. Transcribes an utterance 1.6x faster than mlx-whisper at the same accuracy.
 - **[Hy-MT3-1.8B](#hy-mt3-18b)**: dense 1.8B translation model, 4-bit weights, on the GPU. Decodes sentences 1.1x faster than mlx-lm and is slower on a long paragraph and to the first token.
 - **[Live translation chat](#live-translation-chat)**: two people, one microphone, two languages. Whisper hears, Hy-MT3 translates, one command starts it.
 
-All numbers below: Apple M4 Pro (10 P-cores, 4 E-cores), 48 GB, the same model and prompts on both sides. Qwen3, Flint and Nanbeige were measured in High Power mode; Whisper and Hy-MT3 in Low Power mode (`pmset` `powermode 1`), where both sides run slower.
+All numbers below: Apple M4 Pro (10 P-cores, 4 E-cores), 48 GB, the same model and prompts on both sides. Qwen3, Flint, Nanbeige and Muse-Glimmer were measured in High Power mode; Whisper and Hy-MT3 in Low Power mode (`pmset` `powermode 1`), where both sides run slower.
 
 ## Qwen3-0.6B
 
@@ -82,6 +83,21 @@ cd nanbeige && scripts/download.sh && make serve
 
 Needs 32 GB of memory and Node 20 or later; serves on `http://127.0.0.1:11601/v1`. Details: [nanbeige/README.md](nanbeige/README.md).
 
+## Muse-Glimmer-1.5-30B
+
+Meta's 30B model for coding and agents, from the official 4-bit GGUF, everything on the GPU. Works with opencode.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/glimmer-dark.svg">
+  <img src="docs/img/glimmer-light.svg" alt="Muse-Glimmer against llama.cpp and MLX on chats of 159, 1328 and 5162 tokens: decode 17.35, 17.16, 16.93 against 15.89, 15.75, 15.40 tok/s for llama.cpp and 14.62, 13.80, 13.69 for MLX; prompt processing 125.76, 127.88, 126.74 against 122.2, 125.8, 123.5 and 120.7, 120.5, 114.4 tok/s">
+</picture>
+
+```sh
+cd glimmer && scripts/download.sh && make serve
+```
+
+Needs 32 GB of memory and Node 20 or later; serves on `http://127.0.0.1:11605/v1`. Details: [glimmer/README.md](glimmer/README.md).
+
 ## Whisper large-v3-turbo
 
 OpenAI's speech-to-text model, 809M parameters in fp16 (1.6 GB): log-mel spectrogram, two convolutions, a 32-layer audio encoder over 1500 frames and a 4-layer text decoder, hidden size 1280. All of it runs on the GPU, the spectrogram included; one command buffer per decoded token. The engine picks the language among the ones the caller allows and transcribes greedily.
@@ -142,6 +158,7 @@ An Apple Silicon Mac with the Command Line Tools (`clang`, `make`). `node docs/c
 - llm.asm, the project this one started from: https://github.com/alesha-pro/llm.asm
 - Flint: [model](https://huggingface.co/RecursiveSI/flint-v1.1-int4), [announcement](https://recursive.com/updates/introducing-recursive-flint), [rec](https://github.com/recursive-oss/rec)
 - Nanbeige: [model](https://huggingface.co/Nanbeige/Nanbeige4.3-33B), [4-bit MLX files](https://huggingface.co/Nurymanau/Nanbeige4.3-33B-MLX-4bit), [mlx-lm](https://github.com/ml-explore/mlx-lm)
+- Muse-Glimmer: [model](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B), [GGUF](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-GGUF), [llama.cpp](https://github.com/ggml-org/llama.cpp), [mlx-vlm](https://github.com/Blaizzy/mlx-vlm)
 - Whisper: [model](https://huggingface.co/openai/whisper-large-v3-turbo), [MLX files](https://huggingface.co/mlx-community/whisper-large-v3-turbo), [mlx-whisper](https://github.com/ml-explore/mlx-examples/tree/main/whisper)
 - Hy-MT3: [model](https://huggingface.co/tencent/Hy-MT3-1.8B), [4-bit MLX files](https://huggingface.co/netprojects/Hy-MT3-1.8B-MLX-4bit)
 - Qwen3: [GGUF weights](https://huggingface.co/Qwen/Qwen3-0.6B-GGUF), [llama.cpp](https://github.com/ggml-org/llama.cpp)

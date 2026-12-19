@@ -1,0 +1,46 @@
+{
+ "messages": [
+  {
+   "role": "developer",
+   "content": "Use tools when needed."
+  },
+  {
+   "role": "user",
+   "content": "2+2?"
+  },
+  {
+   "role": "assistant",
+   "reasoning_content": "Simple arithmetic.",
+   "content": "4"
+  },
+  {
+   "role": "user",
+   "content": "And 3+3?"
+  }
+ ],
+ "tools": [
+  {
+   "type": "function",
+   "function": {
+    "name": "add",
+    "description": "Add two numbers.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "a": {
+       "type": "number"
+      },
+      "b": {
+       "type": "number"
+      }
+     },
+     "required": [
+      "a",
+      "b"
+     ]
+    }
+   }
+  }
+ ],
+ "current_date": "2026-12-19"
+}

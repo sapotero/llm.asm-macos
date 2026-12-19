@@ -1,0 +1,21 @@
+<div align="center">
+
+# llm.asm
+
+**AI where it doesn't belong: bare metal, Ring `-1` hypervisors, and Linux kernel eBPF.**  
+*Zero libc. Zero runtime dependencies. Tens of kilobytes.*
+
+[Projects](#projects) · [Benchmarks](#benchmarks) · [Proof](#proof) · [Quick Start](#quick-start) · [Ecosystem](#ecosystem) · [Contributing](#contributing) · [MIT License](LICENSE)
+
+</div>
+
+---
+
+## Projects
+
+| Phase | Target | Size | Stack | Headline Result |
+|---|---|---:|---|---|
+| [`01`](01-qwen3-inference/) | [`01-qwen3-inference/`](01-qwen3-inference/) · `Qwen3-0.6B` static ELF | **15.1 KB** (`15,064 B`) | Pure x86-64 NASM | `126.8 tok/s` (40T), `+18%..+36%` vs `llama.cpp` CPU, `64/64` PyTorch parity |
+| [`02`](02-baremetal-os/) | [`02-baremetal-os/`](02-baremetal-os/) · Bootable Bare-Metal OS | **27.2 KB** (`27,164 B`) | Pure x86-64 NASM | `74–94 ms` boot, `134.9 tok
+
+Summarize the text above in two sentences.

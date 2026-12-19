@@ -1,0 +1,30 @@
+{
+ "messages": [
+  {
+   "role": "user",
+   "content": "Give me a person."
+  }
+ ],
+ "response_format": {
+  "type": "json_schema",
+  "json_schema": {
+   "name": "person",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string"
+     },
+     "age": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "name",
+     "age"
+    ]
+   }
+  }
+ },
+ "current_date": "2026-12-19"
+}
