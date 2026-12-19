@@ -92,12 +92,6 @@ Meta's 30B model for coding and agents, from the official 4-bit GGUF, everything
   <img src="docs/img/glimmer-light.svg" alt="Muse-Glimmer against llama.cpp and MLX on chats of 159, 1328 and 5162 tokens: decode 17.35, 17.16, 16.93 against 15.89, 15.75, 15.40 tok/s for llama.cpp and 14.62, 13.80, 13.69 for MLX; prompt processing 125.76, 127.88, 126.74 against 122.2, 125.8, 123.5 and 120.7, 120.5, 114.4 tok/s">
 </picture>
 
-Against llama.cpp on the same file and the MLX 4-bit build, 32 tokens generated per chat.
-
-- Decodes 1.1x faster than llama.cpp and 1.2x faster than MLX.
-- Returning a 155-line file with one name changed takes 52 s against 190 s on llama.cpp.
-- opencode fixes a bug in a small file in 126 s.
-
 ```sh
 cd glimmer && scripts/download.sh && make serve
 ```
