@@ -30,6 +30,14 @@ const charts = {
       { title: 'Time to first token, s', note: 'lower is better', data: [['4.07', '3.78'], ['25.2', '24.7'], ['106.2', '105.0'], ['17.7', '16.6'], null] },
     ],
   },
+  glimmer: {
+    ref: 'llama.cpp',
+    rows: ['159-token chat', '1328-token chat', '5162-token chat', 'file edit'],
+    panels: [
+      { title: 'Decode, tok/s', note: 'higher is better', data: [['17.35', '15.89'], ['17.16', '15.75'], ['16.93', '15.40'], ['78.69', '14.69']] },
+      { title: 'Prompt processing, tok/s', note: 'higher is better', data: [['125.76', '122.2'], ['127.88', '125.8'], ['126.74', '123.5'], null] },
+    ],
+  },
   whisper: {
     ref: 'mlx-whisper',
     rows: ['Spanish', 'English', 'Russian'],

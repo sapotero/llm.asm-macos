@@ -51,13 +51,20 @@
 #define G_LM 176
 #define G_A1 184
 #define G_M1 192
-#define G_CB 200
-#define G_ENC 208
-#define G_POOL 216
-#define G_NBUF 224
-#define G_SEL 232
-#define G_RSET 432
-#define G_BUFS 440
+#define G_APW 200
+#define G_AR16 208
+#define G_PN 216
+#define G_QN 224
+#define G_GM 232
+#define G_TC 240
+#define G_MV256 248
+#define G_CB 256
+#define G_ENC 264
+#define G_POOL 272
+#define G_NBUF 280
+#define G_SEL 288
+#define G_RSET 488
+#define G_BUFS 496
 #define BUF_ENTRY 24
 #define MAX_BUFS 64
 #define G_SIZE (G_BUFS + BUF_ENTRY * MAX_BUFS)
@@ -65,7 +72,7 @@
 #define MV_MAX_BATCH 1
 #define MS_MAX_BATCH 16
 #define MQ_MAX_BATCH 8
-#define N_KERNELS 23
+#define N_KERNELS 30
 #define DISPATCH_CONCURRENT 1
 #define PROT_RW 3
 #define MAP_ANON_PRIVATE 0x1002
@@ -129,6 +136,13 @@ kernel_names:
     .asciz  "lm"
     .asciz  "a1"
     .asciz  "m1"
+    .asciz  "apw"
+    .asciz  "ar16"
+    .asciz  "pn"
+    .asciz  "qn"
+    .asciz  "gm"
+    .asciz  "tc"
+    .asciz  "mv256"
 metal_src:
     .incbin "gpu.metal"
     .byte   0
@@ -838,6 +852,85 @@ _gpu_matvec_f16:
     mov     x5, #24
     mov     x6, #G_M1
     b       Lkern
+
+    .globl  _gpu_attn_prompt_win
+    .p2align 2
+_gpu_attn_prompt_win:
+    mov     x7, #128
+    mov     x4, #4
+    mov     x5, #20
+    mov     x6, #G_APW
+    b       Lkern2
+
+    .globl  _gpu_attn_rows16
+    .p2align 2
+_gpu_attn_rows16:
+    mov     x7, #128
+    mov     x4, #5
+    mov     x5, #28
+    mov     x6, #G_AR16
+    b       Lkern2
+
+    .globl  _gpu_postnorm_rows
+    .p2align 2
+_gpu_postnorm_rows:
+    mov     x3, #1024
+    mov     x4, #4
+    mov     x5, #16
+    mov     x6, #G_PN
+    b       Lkern
+
+    .globl  _gpu_norm_rope_rows
+    .p2align 2
+_gpu_norm_rope_rows:
+    mov     x7, #64
+    mov     x4, #8
+    mov     x5, #24
+    mov     x6, #G_QN
+    b       Lkern2
+
+    .globl  _gpu_gate
+    .p2align 2
+_gpu_gate:
+    mov     x3, #256
+    mov     x4, #2
+    mov     x5, #4
+    mov     x6, #G_GM
+    b       Lkern
+
+    .globl  _gpu_softcap
+    .p2align 2
+_gpu_softcap:
+    mov     x3, #256
+    mov     x4, #1
+    mov     x5, #12
+    mov     x6, #G_TC
+    b       Lkern
+
+    .globl  _gpu_matvec4_256
+    .p2align 2
+_gpu_matvec4_256:
+    enc_enter
+    stp     x0, x1, [sp, #MM_ARGS]
+    stp     x2, x3, [sp, #MM_ARGS + 16]
+    stp     w4, w5, [sp, #MM_PARAMS]
+    mov     w0, #1
+    tst     x5, #511
+    b.ne    Lmm_ret
+    load_address x19, gpu_state
+    add     x8, x4, #7
+    lsr     x8, x8, #3
+    mov     x9, #1
+    stp     x8, x9, [sp, #MM_GRID]
+    str     x9, [sp, #MM_GRID + 16]
+    mov     x8, #64
+    stp     x8, x9, [sp, #MM_THREADS]
+    str     x9, [sp, #MM_THREADS + 16]
+    ldr     x2, [x19, #G_MV256]
+    mov     x20, #4
+    add     x21, sp, #MM_PARAMS
+    mov     x22, #8
+    b       Lenc
 
     .globl  _gpu_barrier
     .p2align 2

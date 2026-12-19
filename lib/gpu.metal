@@ -406,7 +406,6 @@ kernel void sm(device float *A [[buffer(0)]], device const float *B [[buffer(1)]
     A[i] = precise::divide((x < 0 ? e : 1.0f) * x, e + 1.0f) * B[i];
 }
 
-#define HG 7
 #define SB 8192
 #define JB 1024
 
@@ -414,9 +413,9 @@ struct AS {
     uint n, nb, cs, nk;
 };
 
-kernel void as(device const float *Q [[buffer(0)]], device const half *KC [[buffer(1)]], device const half *VC [[buffer(2)]],
-               device float *P [[buffer(3)]], device float *SM [[buffer(4)]], constant AS &a [[buffer(5)]],
-               uint tg [[threadgroup_position_in_grid]], uint lane [[thread_index_in_simdgroup]]) {
+template <uint HG>
+static inline void split(device const float *Q, device const half *KC, device const half *VC, device float *P, device float *SM,
+                         constant AS &a, uint tg, uint lane) {
     uint g = tg % a.nk, b = tg / a.nk, ch = (a.n + a.nb - 1) / a.nb, j0 = min(b * ch, a.n), nj = min(min(ch, a.n - j0), uint(SB));
     device const half4 *k = (device const half4 *)(KC + ulong(g) * a.cs + ulong(j0) * HD) + lane;
     device const half4 *v = (device const half4 *)(VC + ulong(g) * a.cs + ulong(j0) * HD) + lane;
@@ -440,6 +439,12 @@ kernel void as(device const float *Q [[buffer(0)]], device const half *KC [[buff
         ((device float4 *)(P + i * HD))[lane] = o[h];
         if (lane == 0) *(device float2 *)(SM + i * 2) = float2(l[h], m[h]);
     }
+}
+
+kernel void as(device const float *Q [[buffer(0)]], device const half *KC [[buffer(1)]], device const half *VC [[buffer(2)]],
+               device float *P [[buffer(3)]], device float *SM [[buffer(4)]], constant AS &a [[buffer(5)]],
+               uint tg [[threadgroup_position_in_grid]], uint lane [[thread_index_in_simdgroup]]) {
+    split<7>(Q, KC, VC, P, SM, a, tg, lane);
 }
 
 kernel void aj(device const float *P [[buffer(0)]], device const float *SM [[buffer(1)]], device float *O [[buffer(2)]],
@@ -478,9 +483,9 @@ static inline void qtile(threadgroup T *qs, device const float *q, uint t) {
     for (uint i = 0; i < 8; i++) d[i] = vec<T, 4>(clamp(s[i], -lim, lim));
 }
 
-template <typename T>
+template <typename T, bool WN = false>
 static inline void keys(threadgroup const T *qs, threadgroup half *kv, device const half *k, device const half *v, uint t, uint sg,
-                        uint lane, uint col, uint pos, thread float2 *ot, thread float &mx, thread float &sum) {
+                        uint lane, uint col, uint pos, uint lo, thread float2 *ot, thread float &mx, thread float &sum) {
     uint sm = (lane / 4 & 4) + (lane / 2) % 4, sn = (lane / 4 & 2) * 2 + lane % 2 * 2;
     threadgroup half *kd = kv + t % 8 * 16 * LK + t / 8;
     threadgroup half4 *vd = (threadgroup half4 *)(kv + t / 8 * LQ + t % 8 * 16);
@@ -503,7 +508,7 @@ static inline void keys(threadgroup const T *qs, threadgroup half *kv, device co
     }
     for (uint j = 0; j < 2; j++) {
         uint c = col + j * 8 + sn;
-        st[j] = select(st[j] * M_LOG2E_F, float2(NEG), bool2(pos < c, pos < c + 1));
+        st[j] = select(st[j] * M_LOG2E_F, float2(NEG), bool2(pos < c || c < lo, pos < c + 1 || c + 1 < lo));
     }
     threadgroup_barrier(mem_flags::mem_threadgroup);
     for (uint i = 0; i < 4; i++) vd[i] = ((device const half4 *)(v + t % 8 * 16))[i];
@@ -511,6 +516,7 @@ static inline void keys(threadgroup const T *qs, threadgroup half *kv, device co
     nm = max(nm, simd_shuffle_xor(nm, 1));
     nm = max(max(nm, simd_shuffle_xor(nm, 8)), mx);
     st[0] = fast::exp2(st[0] - nm), st[1] = fast::exp2(st[1] - nm);
+    if (WN && nm <= NEG) st[0] = 0, st[1] = 0;
     float f = fast::exp2(mx - nm), s = st[0].x + st[0].y + st[1].x + st[1].y;
     s += simd_shuffle_xor(s, 1);
     s += simd_shuffle_xor(s, 8);
@@ -530,12 +536,13 @@ struct AP {
     uint n, L, cs, hg;
 };
 
-kernel void ap(device const float *Q [[buffer(0)]], device const half *KC [[buffer(1)]], device const half *VC [[buffer(2)]],
-               device float *O [[buffer(3)]], constant AP &a [[buffer(4)]], uint2 tg [[threadgroup_position_in_grid]],
-               uint2 ng [[threadgroups_per_grid]], uint t [[thread_index_in_threadgroup]], uint sg [[simdgroup_index_in_threadgroup]],
-               uint lane [[thread_index_in_simdgroup]]) {
-    threadgroup half qs[PQ * LQ];
-    threadgroup half kv[LK * HD];
+struct APW {
+    uint n, L, cs, hg, win;
+};
+
+template <typename S, bool WN>
+static inline void prompt(threadgroup half *qs, threadgroup half *kv, device const float *Q, device const half *KC, device const half *VC,
+                          device float *O, constant S &a, uint win, uint2 tg, uint2 ng, uint t, uint sg, uint lane) {
     uint q0 = tg.x * PQ, kl = a.L + a.n, row = q0 + sg * 8 + (lane / 4 & 4) + (lane / 2) % 4, sn = (lane / 4 & 2) * 2 + lane % 2 * 2;
     uint nb = min((a.L + min(q0 + PQ, a.n) + PK - 1) / PK, uint(PB));
     ulong ts = ng.y * HD, qo = ulong(tg.y) * HD;
@@ -544,24 +551,44 @@ kernel void ap(device const float *Q [[buffer(0)]], device const half *KC [[buff
     float2 ot[16];
     for (uint i = 0; i < 16; i++) ot[i] = 0;
     float mx = NEG, sum = 0;
-    for (uint kb = 0; kb < nb; kb++) {
+    uint lo = win && a.L + row >= win ? a.L + row + 1 - win : 0;
+    for (uint kb = win && a.L + q0 >= win ? (a.L + q0 + 1 - win) / PK : 0; kb < nb; kb++) {
         ulong ko = ulong(min(kb * PK + t / 8, kl - 1)) * HD;
-        keys(qs, kv, kc + ko, vc + ko, t, sg, lane, kb * PK, a.L + row, ot, mx, sum);
+        keys<half, WN>(qs, kv, kc + ko, vc + ko, t, sg, lane, kb * PK, a.L + row, lo, ot, mx, sum);
     }
     if (row < a.n)
         for (uint i = 0; i < 16; i++) *(device float2 *)(O + row * ts + qo + i * 8 + sn) = ot[i] / sum;
+}
+
+kernel void ap(device const float *Q [[buffer(0)]], device const half *KC [[buffer(1)]], device const half *VC [[buffer(2)]],
+               device float *O [[buffer(3)]], constant AP &a [[buffer(4)]], uint2 tg [[threadgroup_position_in_grid]],
+               uint2 ng [[threadgroups_per_grid]], uint t [[thread_index_in_threadgroup]], uint sg [[simdgroup_index_in_threadgroup]],
+               uint lane [[thread_index_in_simdgroup]]) {
+    threadgroup half qs[PQ * LQ];
+    threadgroup half kv[LK * HD];
+    prompt<AP, false>(qs, kv, Q, KC, VC, O, a, 0, tg, ng, t, sg, lane);
+}
+
+kernel void apw(device const float *Q [[buffer(0)]], device const half *KC [[buffer(1)]], device const half *VC [[buffer(2)]],
+                device float *O [[buffer(3)]], constant APW &a [[buffer(4)]], uint2 tg [[threadgroup_position_in_grid]],
+                uint2 ng [[threadgroups_per_grid]], uint t [[thread_index_in_threadgroup]], uint sg [[simdgroup_index_in_threadgroup]],
+                uint lane [[thread_index_in_simdgroup]]) {
+    threadgroup half qs[PQ * LQ];
+    threadgroup half kv[LK * HD];
+    prompt<APW, true>(qs, kv, Q, KC, VC, O, a, a.win, tg, ng, t, sg, lane);
 }
 
 struct AR {
     uint n, nb, cs, nk, L, sb;
 };
 
-kernel void ar(device const float *Q [[buffer(0)]], device const half *KC [[buffer(1)]], device const half *VC [[buffer(2)]],
-               device float *P [[buffer(3)]], device float *SM [[buffer(4)]], constant AR &a [[buffer(5)]],
-               uint2 tg [[threadgroup_position_in_grid]], uint t [[thread_index_in_threadgroup]], uint sg [[simdgroup_index_in_threadgroup]],
-               uint lane [[thread_index_in_simdgroup]]) {
-    threadgroup float qs[PQ * LQ];
-    threadgroup half kv[LK * HD];
+struct ARW {
+    uint n, nb, cs, nk, L, sb, win;
+};
+
+template <uint HG, typename S, bool WN>
+static inline void rows(threadgroup float *qs, threadgroup half *kv, device const float *Q, device const half *KC, device const half *VC,
+                        device float *P, device float *SM, constant S &a, uint win, uint2 tg, uint t, uint sg, uint lane) {
     uint nr = HG * a.n, rbs = (nr + PQ - 1) / PQ, sp = tg.x / rbs, r0 = tg.x % rbs * PQ, kl = a.L + a.n, kn = (kl + PK - 1) / PK;
     uint row = r0 + sg * 8 + (lane / 4 & 4) + (lane / 2) % 4, sn = (lane / 4 & 2) * 2 + lane % 2 * 2, lr = min(r0 + t / 4, nr - 1);
     uint kf = min(sp * a.sb, kn), nb = min(min(a.sb, uint(PB)), kn - kf);
@@ -571,14 +598,33 @@ kernel void ar(device const float *Q [[buffer(0)]], device const half *KC [[buff
     float2 ot[16];
     for (uint i = 0; i < 16; i++) ot[i] = 0;
     float mx = NEG, sum = 0;
+    uint pos = a.L + row / HG, lo = win && pos >= win ? pos + 1 - win : 0;
     for (uint kb = kf; kb < kf + nb; kb++) {
         ulong ko = ulong(min(kb * PK + t / 8, kl - 1)) * HD;
-        keys(qs, kv, kc + ko, vc + ko, t, sg, lane, kb * PK, a.L + row / HG, ot, mx, sum);
+        keys<float, WN>(qs, kv, kc + ko, vc + ko, t, sg, lane, kb * PK, pos, lo, ot, mx, sum);
     }
     if (row >= nr) return;
     ulong i = (ulong(row / HG) * (a.nk * HG) + tg.y * HG + row % HG) * a.nb + sp;
     for (uint d = 0; d < 16; d++) *(device float2 *)(P + i * HD + d * 8 + sn) = ot[d];
     if (sn == 0) *(device float2 *)(SM + i * 2) = float2(sum, mx * M_LN2_F);
+}
+
+kernel void ar(device const float *Q [[buffer(0)]], device const half *KC [[buffer(1)]], device const half *VC [[buffer(2)]],
+               device float *P [[buffer(3)]], device float *SM [[buffer(4)]], constant AR &a [[buffer(5)]],
+               uint2 tg [[threadgroup_position_in_grid]], uint t [[thread_index_in_threadgroup]], uint sg [[simdgroup_index_in_threadgroup]],
+               uint lane [[thread_index_in_simdgroup]]) {
+    threadgroup float qs[PQ * LQ];
+    threadgroup half kv[LK * HD];
+    rows<7, AR, false>(qs, kv, Q, KC, VC, P, SM, a, 0, tg, t, sg, lane);
+}
+
+kernel void ar16(device const float *Q [[buffer(0)]], device const half *KC [[buffer(1)]], device const half *VC [[buffer(2)]],
+                 device float *P [[buffer(3)]], device float *SM [[buffer(4)]], constant ARW &a [[buffer(5)]],
+                 uint2 tg [[threadgroup_position_in_grid]], uint t [[thread_index_in_threadgroup]], uint sg [[simdgroup_index_in_threadgroup]],
+                 uint lane [[thread_index_in_simdgroup]]) {
+    threadgroup float qs[PQ * LQ];
+    threadgroup half kv[LK * HD];
+    rows<16, ARW, true>(qs, kv, Q, KC, VC, P, SM, a, a.win, tg, t, sg, lane);
 }
 
 kernel void nr(device float *X [[buffer(0)]], device float *H [[buffer(1)]], device const float *W [[buffer(2)]],
@@ -968,4 +1014,129 @@ kernel void a1(device const float *Q [[buffer(0)]], device const float *K [[buff
     o = 0;
     for (uint s = 0; s < OS; s++) o += po[s * FD + t];
     O[ho + t] = o / sum;
+}
+
+struct PN {
+    uint n, post;
+    float eps, peps;
+};
+
+kernel void pn(device float *X [[buffer(0)]], device float *H [[buffer(1)]], device const float *W [[buffer(2)]],
+               device const float *PW [[buffer(3)]], constant PN &r [[buffer(4)]], uint tg [[threadgroup_position_in_grid]],
+               uint t [[thread_index_in_threadgroup]], uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
+    threadgroup float ps[64];
+    uint n = min(r.n, 16384u);
+    X += ulong(tg) * n, H += ulong(tg) * n;
+    float q = 0, sum = 0;
+    for (uint i = t; i < n; i += 1024) q = fma(H[i], H[i], q);
+    q = simd_sum(q);
+    if (lane == 0) ps[32 + sg] = q;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    q = precise::divide(1.0f, precise::sqrt(precise::divide(simd_sum(ps[32 + lane]), float(n)) + r.peps));
+    for (uint i = t; i < n; i += 1024) {
+        float x = X[i];
+        if (r.post) {
+            x = fma(H[i] * q, PW[i], x);
+            X[i] = x;
+        }
+        sum = fma(x, x, sum);
+    }
+    sum = simd_sum(sum);
+    if (lane == 0) ps[sg] = sum;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    float s = precise::divide(1.0f, precise::sqrt(precise::divide(simd_sum(ps[lane]), float(n)) + r.eps));
+    for (uint i = t; i < n; i += 1024) H[i] = X[i] * s * W[i];
+}
+
+struct QN {
+    uint nq, nk, cs;
+    float scale, eps;
+    uint rope;
+};
+
+kernel void qn(device float *Q [[buffer(0)]], device const float *K [[buffer(1)]], device const float *V [[buffer(2)]],
+               device const float *T [[buffer(3)]], device half *KC [[buffer(4)]], device half *VC [[buffer(5)]],
+               device const float *QW [[buffer(6)]], device const float *KW [[buffer(7)]], constant QN &q [[buffer(8)]],
+               uint2 tg [[threadgroup_position_in_grid]], uint i [[thread_index_in_threadgroup]],
+               uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
+    threadgroup float ps[2];
+    uint h = tg.x;
+    ulong n = tg.y;
+    if (h >= q.nq + q.nk) {
+        device const float2 *x = (device const float2 *)(V + n * (q.nk * HD) + (h - q.nq - q.nk) * HD);
+        ((device half2 *)(VC + ulong(h - q.nq - q.nk) * q.cs + n * HD))[i] = half2(x[i]);
+        return;
+    }
+    bool k = h >= q.nq;
+    device float2 *qo = (device float2 *)(Q + n * (q.nq * HD) + h * HD);
+    device const float2 *x = k ? (device const float2 *)(K + n * (q.nk * HD) + (h - q.nq) * HD) : qo;
+    device const float2 *w = (device const float2 *)(k ? KW : QW);
+    float2 v = x[i];
+    float sum = simd_sum(dot(v, v));
+    if (lane == 0) ps[sg] = sum;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    v *= precise::divide(1.0f, precise::sqrt(precise::divide(ps[0] + ps[1], float(HD)) + q.eps)) * w[i];
+    if (q.rope) {
+        float c = T[n * HD + i], s = T[n * HD + HD / 2 + i];
+        v = float2(fma(-v.y, s, v.x * c), fma(v.x, s, v.y * c));
+    }
+    if (k)
+        ((device half2 *)(KC + ulong(h - q.nq) * q.cs + n * HD))[i] = half2(v);
+    else
+        qo[i] = v * q.scale;
+}
+
+kernel void gm(device float *A [[buffer(0)]], device const float *B [[buffer(1)]], constant uint &n [[buffer(2)]],
+               uint i [[thread_position_in_grid]]) {
+    if (i >= n) return;
+    A[i] = precise::divide(A[i], 1.0f + precise::exp(-B[i]));
+}
+
+struct TC {
+    uint n;
+    float scale, cap;
+};
+
+kernel void tc(device float *O [[buffer(0)]], constant TC &p [[buffer(1)]], uint i [[thread_position_in_grid]]) {
+    if (i >= p.n) return;
+    O[i] = p.cap * precise::tanh(precise::divide(O[i] * p.scale, p.cap));
+}
+
+struct MW {
+    uint rows, in_dim;
+};
+
+kernel void mv256(device const uint2 *W [[buffer(0)]], device const half2 *C [[buffer(1)]], device const float *X [[buffer(2)]],
+                  device float *O [[buffer(3)]], constant MW &p [[buffer(4)]], uint tg [[threadgroup_position_in_grid]],
+                  uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
+    uint r0 = (tg * 2 + sg) * 4;
+    if (r0 >= p.rows) return;
+    device const uint2 *w[4];
+    device const half2 *c[4];
+    for (uint i = 0; i < 4; i++) {
+        ulong r = min(r0 + i, p.rows - 1);
+        w[i] = W + r * (p.in_dim / 16) + lane;
+        c[i] = C + r * (p.in_dim / 256) + lane / 16;
+    }
+    device const float4 *x = (device const float4 *)X + lane * 4;
+    const float4 lo = float4(1, 1.0f / 16, 1.0f / 256, 1.0f / 4096), hi = lo / 65536;
+    float acc[4] = {0, 0, 0, 0};
+    for (uint k = 0; k < p.in_dim / 512; k++) {
+        float4 x0 = x[k * 128], x1 = x[k * 128 + 1], x2 = x[k * 128 + 2], x3 = x[k * 128 + 3];
+        float xs = dot(x0 + x1 + x2 + x3, float4(1));
+        x0 *= lo, x1 *= hi, x2 *= lo, x3 *= hi;
+        for (uint i = 0; i < 4; i++) {
+            uint2 v = w[i][k * 32];
+            float2 sc = float2(c[i][k * 2]);
+            float qx = dot(x0, float4(v.x & 0xf, v.x & 0xf0, v.x & 0xf00, v.x & 0xf000)) +
+                       dot(x1, float4(v.x & 0xf0000, v.x & 0xf00000, v.x & 0xf000000, v.x & 0xf0000000)) +
+                       dot(x2, float4(v.y & 0xf, v.y & 0xf0, v.y & 0xf00, v.y & 0xf000)) +
+                       dot(x3, float4(v.y & 0xf0000, v.y & 0xf00000, v.y & 0xf000000, v.y & 0xf0000000));
+            acc[i] += sc.x * qx + sc.y * xs;
+        }
+    }
+    for (uint i = 0; i < 4; i++) {
+        float a = simd_sum(acc[i]);
+        if (lane == 0 && r0 + i < p.rows) O[r0 + i] = a;
+    }
 }

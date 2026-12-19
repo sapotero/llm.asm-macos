@@ -1,0 +1,17 @@
+{
+ "messages": [
+  {
+   "role": "user",
+   "content": "Name a colour."
+  },
+  {
+   "role": "assistant",
+   "content": "Blue."
+  },
+  {
+   "role": "user",
+   "content": "Another one.\nOn two lines."
+  }
+ ],
+ "current_date": "2026-12-19"
+}
