@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Translate</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<p id="notice" role="alert" hidden></p>
+<main>
+
+<section class="pane" id="pane-a">
+<div class="head">
+<label for="lang-a" class="sr">Language of the left side</label>
+<select id="lang-a"></select>
+</div>
+<div class="list" id="list-a" aria-live="polite"></div>
+<form id="form-a">
+<label for="draft-a" class="sr">Message from the left side</label>
+<input id="draft-a" type="text" placeholder=" " autocomplete="off" maxlength="2000">
+<button type="submit" aria-label="Send">
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"></path><path d="M5 12l7-7 7 7"></path></svg>
+</button>
+</form>
+</section>
+
+<section class="pane" id="pane-b">
+<div class="head">
+<label for="lang-b" class="sr">Language of the right side</label>
+<select id="lang-b"></select>
+<button type="button" id="clear" hidden>Clear</button>
+</div>
+<div class="list" id="list-b" aria-live="polite"></div>
+<form id="form-b">
+<label for="draft-b" class="sr">Message from the right side</label>
+<input id="draft-b" type="text" placeholder=" " autocomplete="off" maxlength="2000">
+<button type="submit" aria-label="Send">
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"></path><path d="M5 12l7-7 7 7"></path></svg>
+</button>
+</form>
+</section>
+
+<button type="button" id="mic" aria-pressed="false" aria-label="Start listening">
+<svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0"></path><path d="M12 18v3"></path></svg>
+</button>
+
+</main>
+</body>
+</html>

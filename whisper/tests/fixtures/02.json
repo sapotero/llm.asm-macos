@@ -1,0 +1,62 @@
+{
+ "seconds": 5.16,
+ "language": "en",
+ "probs": {
+  "es": 3.2e-05,
+  "en": 0.999815,
+  "ru": 1.5e-05
+ },
+ "top": [
+  [
+   "en",
+   0.999815
+  ],
+  [
+   "es",
+   3.2e-05
+  ],
+  [
+   "de",
+   2e-05
+  ],
+  [
+   "pt",
+   2e-05
+  ],
+  [
+   "ja",
+   1.9e-05
+  ]
+ ],
+ "start": [
+  50258,
+  50259,
+  50360,
+  50364
+ ],
+ "tokens": [
+  17610,
+  11,
+  9199,
+  2326,
+  647,
+  365,
+  32211,
+  7394,
+  9065,
+  264,
+  11682,
+  293,
+  4538,
+  292,
+  264,
+  39479,
+  365,
+  12556,
+  4211,
+  13
+ ],
+ "text": "Soon, officers Quip with riot gear entered the yard and cornered the inmates with tear gas.",
+ "no_speech_prob": 0.0,
+ "avg_logprob": -0.0982
+}

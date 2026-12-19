@@ -1,0 +1,83 @@
+{
+ "seconds": 12.12,
+ "language": "es",
+ "probs": {
+  "es": 0.99886,
+  "en": 0.000401,
+  "ru": 2.3e-05
+ },
+ "top": [
+  [
+   "es",
+   0.99886
+  ],
+  [
+   "en",
+   0.000401
+  ],
+  [
+   "pt",
+   0.000206
+  ],
+  [
+   "gl",
+   0.000155
+  ],
+  [
+   "ca",
+   0.000103
+  ]
+ ],
+ "start": [
+  50258,
+  50262,
+  50360,
+  50364
+ ],
+ "tokens": [
+  2369,
+  9299,
+  52,
+  7066,
+  43094,
+  5687,
+  368,
+  1557,
+  289,
+  517,
+  38101,
+  368,
+  382,
+  4821,
+  2755,
+  465,
+  2294,
+  368,
+  1750,
+  23070,
+  6153,
+  349,
+  17957,
+  368,
+  1750,
+  22565,
+  329,
+  1103,
+  2104,
+  317,
+  16971,
+  4338,
+  257,
+  962,
+  368,
+  8152,
+  33771,
+  289,
+  459,
+  49687,
+  13
+ ],
+ "text": "La ONU tiene intención de completar un fondo de asistencia en favor de los países víctimas de los efectos del calentamiento global a fin de poder enfrentar su impacto.",
+ "no_speech_prob": 0.0,
+ "avg_logprob": -0.0151
+}

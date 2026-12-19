@@ -1,0 +1,12 @@
+{
+ "messages": [
+  {
+   "role": "system",
+   "content": "You are a translator."
+  },
+  {
+   "role": "user",
+   "content": "Translate the following text into Spanish. Note that you should only output the translated result without any additional explanation:\n\nIt leaves at ten past four."
+  }
+ ]
+}

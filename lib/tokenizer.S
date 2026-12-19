@@ -383,18 +383,25 @@ Lseg_first:
     movk    fib_mult, #HT_FIB_W2, lsl #32
     movk    fib_mult, #HT_FIB_W3, lsl #48
     cbz     count, Lseg_next
+    mov     right, #0
     mov     pos, #0
 Lbpe_bytes:
-    ldrb    w12, [input, pos]
+    ldrb    w12, [input, right]
+    add     right, right, #1
     ldr     w12, [x13, x12, lsl #2]
+    cmn     w12, #1
+    b.eq    Lbpe_byte_next
     str     w12, [tokens, pos, lsl #2]
     add     x14, pos, #1
     str     w14, [next_of, pos, lsl #2]
     sub     w12, w10, #1
     str     w12, [prev_of, pos, lsl #2]
     mov     pos, x14
-    cmp     pos, count
+Lbpe_byte_next:
+    cmp     right, count
     b.lo    Lbpe_bytes
+    mov     count, pos
+    cbz     count, Lseg_next
     mov     heap_len, #0
     mov     pos, #0
 Lbpe_seed:

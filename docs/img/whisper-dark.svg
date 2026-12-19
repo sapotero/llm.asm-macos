@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 856 210" width="856" height="210" role="img" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, sans-serif" font-size="12">
+<title>whisper: llm.asm-macos against mlx-whisper</title>
+<rect x="132" y="6" width="10" height="10" rx="2" fill="#338ced"/><text x="148" y="15" fill="#efefef">llm.asm-macos</text>
+<rect x="252" y="6" width="10" height="10" rx="2" fill="#e76624"/><text x="268" y="15" fill="#efefef">mlx-whisper</text>
+<text x="120" y="91" text-anchor="end" fill="#efefef">Spanish</text>
+<text x="120" y="137" text-anchor="end" fill="#efefef">English</text>
+<text x="120" y="183" text-anchor="end" fill="#efefef">Russian</text>
+<text x="132" y="48" font-size="13" font-weight="600" fill="#efefef">Time per utterance, ms<tspan dx="8" font-weight="400" font-size="12" fill="#9c9c9c">lower is better</tspan></text>
+<path d="M131.5 64V202" stroke="#474747"/>
+<path d="M132 72h171.57097791798105a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H132z" fill="#338ced"/>
+<text x="313.57097791798105" y="83" font-weight="600" fill="#efefef">773</text>
+<path d="M132 88h281.7287066246057a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H132z" fill="#e76624"/>
+<text x="423.7287066246057" y="99" fill="#efefef">1258</text>
+<path d="M132 118h165.89274447949526a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H132z" fill="#338ced"/>
+<text x="307.89274447949526" y="129" font-weight="600" fill="#efefef">748</text>
+<path d="M132 134h274.2334384858044a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H132z" fill="#e76624"/>
+<text x="416.2334384858044" y="145" fill="#efefef">1225</text>
+<path d="M132 164h173.3880126182965a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H132z" fill="#338ced"/>
+<text x="315.3880126182965" y="175" font-weight="600" fill="#efefef">781</text>
+<path d="M132 180h284a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H132z" fill="#e76624"/>
+<text x="426" y="191" fill="#efefef">1268</text>
+<text x="506" y="48" font-size="13" font-weight="600" fill="#efefef">Word error rate, %<tspan dx="8" font-weight="400" font-size="12" fill="#9c9c9c">lower is better</tspan></text>
+<path d="M505.5 64V202" stroke="#474747"/>
+<path d="M506 72h210.32558139534888a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H506z" fill="#338ced"/>
+<text x="726.3255813953489" y="83" font-weight="600" fill="#efefef">3.2</text>
+<path d="M506 88h203.6279069767442a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H506z" fill="#e76624"/>
+<text x="719.6279069767443" y="99" fill="#efefef">3.1</text>
+<path d="M506 118h190.2325581395349a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H506z" fill="#338ced"/>
+<text x="706.2325581395348" y="129" font-weight="600" fill="#efefef">2.9</text>
+<path d="M506 134h176.83720930232562a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H506z" fill="#e76624"/>
+<text x="692.8372093023256" y="145" fill="#efefef">2.7</text>
+<path d="M506 164h270.6046511627907a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H506z" fill="#338ced"/>
+<text x="786.6046511627907" y="175" font-weight="600" fill="#efefef">4.1</text>
+<path d="M506 180h284a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H506z" fill="#e76624"/>
+<text x="800" y="191" fill="#efefef">4.3</text>
+</svg>

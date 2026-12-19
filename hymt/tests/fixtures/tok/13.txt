@@ -1,0 +1,3 @@
+<｜hy_begin▁of▁sentence｜>You are a translator.<｜hy_place▁holder▁no▁3｜><｜hy_User｜>Translate the following text into Spanish. Note that you should only output the translated result without any additional explanation:
+
+Вскоре надзиратели в защитном снаряжении прошли во двор и загнали заключенных в угол, применив слезоточивый газ.<｜hy_Assistant｜>
