@@ -76,6 +76,14 @@ Apple M4 Pro, 48 GB, Low Power mode (`pmset` `powermode 1`), 2026-12-18, with a 
 
 Peak resident set 1.58 GB. The encoder takes the same time for every clip because it runs over 30 s. The same binary gave encoder times from 620 to 710 ms in other runs of the session.
 
+Against `mlx_whisper.transcribe` (mlx-whisper 0.4.3, mlx 0.33.0, fp16, `temperature=0.0`, `without_timestamps=True`) on the same weights, alternating the two in one session, best of 3 after a warm-up; ours vs mlx-whisper:
+
+- 2.0 s clip: 676 ms vs 1126 ms
+- 12.1 s clip: 769 ms vs 1205 ms
+- 19.3 s clip: 771 ms vs 1214 ms
+
+On 90 read sentences from the FLEURS dev set (30 ids present in Spanish, English and Russian, 3 to 16 s), ours through `server/server.mjs` with `languages=es,en,ru` vs `mlx_whisper.transcribe` with its defaults: mean time per utterance 773, 748, 781 ms vs 1258, 1225, 1268 ms; word error rate against the FLEURS transcripts 3.2, 2.9, 4.1 % vs 3.1, 2.7, 4.3 % (3.4 vs 3.3 over all); language right on all 90 for both, and on the first 2 s of each clip 97.8 % for both. In an earlier session of the same day, before this engine existed, mlx-whisper took 834 ms on the 2 s cuts.
+
 `WHISPER_FRAMES=auto make profile`:
 
 - 2.0 s clip, 320 frames: 560 ms; encoder 113, cross-attention keys and values 2, language detection 2, decoding 439 for the 224 tokens of the wrong output (1.93 per step)

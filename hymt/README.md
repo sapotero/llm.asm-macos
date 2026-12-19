@@ -56,3 +56,9 @@ Apple M4 Pro, 48 GB, Low Power mode (`pmset` `powermode 1`), 10 threads, 2026-12
 - 312-token prompt: GPU first token 254 ms (1228 tok/s), decode 129 tok/s; `--no-gpu` 2553 ms (122 tok/s), 60 tok/s
 
 Over HTTP, streamed, temperature 0, 64 tokens at most, best of 2: first token after 117, 131 and 284 ms, decode 144, 140 and 115 tok/s. Peak resident set 1.08 GB on the 312-token prompt.
+
+Against `mlx_lm.server` (mlx-lm 0.32.2, mlx 0.33.0) on the same files, both servers one after the other in one session, streamed, temperature 0, 64 tokens at most, best of 3; ours vs mlx-lm. The requests are the three render fixtures with a random four-digit number put in front of the text to translate, so a prompt cache can only cover the 23 tokens of the instruction (mlx-lm reports 23 cached tokens, this engine processes the whole prompt):
+
+- 42-token prompt, 15 tokens generated: first token 114 ms vs 95 ms, decode 157.8 vs 142.2 tok/s
+- 60-token prompt, 64 generated: first token 116 ms vs 86 ms, decode 161.5 vs 146.7 tok/s
+- 314-token prompt, 64 generated: first token 293 ms vs 273 ms, decode 111.5 vs 131.6 tok/s

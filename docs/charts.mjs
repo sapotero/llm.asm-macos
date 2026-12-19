@@ -30,6 +30,22 @@ const charts = {
       { title: 'Time to first token, s', note: 'lower is better', data: [['4.07', '3.78'], ['25.2', '24.7'], ['106.2', '105.0'], ['17.7', '16.6'], null] },
     ],
   },
+  whisper: {
+    ref: 'mlx-whisper',
+    rows: ['Spanish', 'English', 'Russian'],
+    panels: [
+      { title: 'Time per utterance, ms', note: 'lower is better', data: [['773', '1258'], ['748', '1225'], ['781', '1268']] },
+      { title: 'Word error rate, %', note: 'lower is better', data: [['3.2', '3.1'], ['2.9', '2.7'], ['4.1', '4.3']] },
+    ],
+  },
+  hymt: {
+    ref: 'mlx-lm',
+    rows: ['42-token sentence', '60-token sentence', '314-token paragraph'],
+    panels: [
+      { title: 'Decode, tok/s', note: 'higher is better', data: [['157.8', '142.2'], ['161.5', '146.7'], ['111.5', '131.6']] },
+      { title: 'Time to first token, ms', note: 'lower is better', data: [['114', '95'], ['116', '86'], ['293', '273']] },
+    ],
+  },
 }
 
 const LABEL = 132, PANEL = 350, GAP = 24, TOP = 72, ROW = 46, BAR = 14, TIP = 62
