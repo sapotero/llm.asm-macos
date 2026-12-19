@@ -1,0 +1,83 @@
+{
+ "seconds": 19.28,
+ "language": "en",
+ "probs": {
+  "es": 5e-05,
+  "en": 0.999738,
+  "ru": 2e-05
+ },
+ "top": [
+  [
+   "en",
+   0.999738
+  ],
+  [
+   "es",
+   5e-05
+  ],
+  [
+   "de",
+   3e-05
+  ],
+  [
+   "fr",
+   2.9e-05
+  ],
+  [
+   "pt",
+   2.8e-05
+  ]
+ ],
+ "start": [
+  50258,
+  50259,
+  50360,
+  50364
+ ],
+ "tokens": [
+  467,
+  307,
+  5807,
+  41129,
+  311,
+  1025,
+  392,
+  383,
+  8929,
+  294,
+  1017,
+  924,
+  13,
+  2555,
+  2387,
+  264,
+  3621,
+  365,
+  439,
+  295,
+  264,
+  19672,
+  11,
+  43519,
+  28120,
+  11,
+  293,
+  3104,
+  309,
+  17037,
+  13,
+  1144,
+  406,
+  652,
+  14439,
+  466,
+  264,
+  28399,
+  420,
+  29812,
+  13
+ ],
+ "text": "It is Martelli's 5th CEP in 4 years. Please treat the site with all of the dignity, solemnity, and respect it deserves. Do not make jokes about the Holocaust or Nazis.",
+ "no_speech_prob": 0.0,
+ "avg_logprob": -0.0919
+}

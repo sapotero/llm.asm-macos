@@ -1,0 +1,8 @@
+{
+ "messages": [
+  {
+   "role": "user",
+   "content": "Translate the following text into Russian. Note that you should only output the translated result without any additional explanation:\n\nWhen the fighting ceased after the wounded were transported to the hospital, about 40 of the other remaining inmates stayed in the yard and refused to return to their cells."
+  }
+ ]
+}

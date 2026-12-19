@@ -1,0 +1,3 @@
+<｜hy_begin▁of▁sentence｜><｜hy_User｜>Translate the following text into Russian. Note that you should only output the translated result without any additional explanation:
+
+Argentina is well known for having one of the best polo teams and players in the world.<｜hy_Assistant｜>Перевод.<｜hy_place▁holder▁no▁2｜><｜hy_User｜>¿Y ahora?<｜hy_Assistant｜>

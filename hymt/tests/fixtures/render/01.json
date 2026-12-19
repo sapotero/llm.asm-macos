@@ -1,0 +1,8 @@
+{
+ "messages": [
+  {
+   "role": "user",
+   "content": "Translate the following text into English. Note that you should only output the translated result without any additional explanation:\n\nHola, ¿a qué hora sale el tren a Sevilla?"
+  }
+ ]
+}

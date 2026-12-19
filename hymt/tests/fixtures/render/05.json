@@ -1,0 +1,16 @@
+{
+ "messages": [
+  {
+   "role": "user",
+   "content": "Translate the following text into English. Note that you should only output the translated result without any additional explanation:\n\nПривет"
+  },
+  {
+   "role": "assistant",
+   "content": "Hi"
+  },
+  {
+   "role": "user",
+   "content": "Спасибо"
+  }
+ ]
+}

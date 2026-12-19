@@ -20,6 +20,15 @@ serve: build/asm-llm
 servertest:
 	node server/server-test.mjs
 
+.PHONY: translate translate-check
+translate:
+	[ -f hymt/models/hy-mt3-1.8b/model.safetensors ] || hymt/scripts/download.sh
+	[ -f whisper/models/whisper-large-v3-turbo/weights.safetensors ] || whisper/scripts/download.sh
+	node translate/server.mjs
+
+translate-check:
+	node translate/tests/test.mjs
+
 .PHONY: bwprobe bench clean
 
 bench:

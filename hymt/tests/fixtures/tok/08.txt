@@ -1,0 +1,1 @@
+UPPER lower MiXeD camelCase snake_case kebab-case 0123456789 3.14159 1e-5 0xFF

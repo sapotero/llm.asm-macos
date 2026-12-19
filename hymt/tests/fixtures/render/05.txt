@@ -1,0 +1,3 @@
+<｜hy_begin▁of▁sentence｜><｜hy_User｜>Translate the following text into English. Note that you should only output the translated result without any additional explanation:
+
+Привет<｜hy_Assistant｜>Hi<｜hy_place▁holder▁no▁2｜><｜hy_User｜>Спасибо<｜hy_Assistant｜>

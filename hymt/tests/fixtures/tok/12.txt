@@ -1,0 +1,3 @@
+<｜hy_begin▁of▁sentence｜><｜hy_User｜>Translate the following text into English. Note that you should only output the translated result without any additional explanation:
+
+Hola mundo<｜hy_Assistant｜>
