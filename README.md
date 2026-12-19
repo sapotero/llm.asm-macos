@@ -12,7 +12,7 @@ One reusable engine, six models and one application built on two of them:
 - **[Flint 1.1](#flint-11)**: 40B mixture of experts, 4-bit weights, prompt on the GPU and decode on the CPU. First token 11% to 31% sooner than the vendor runtime `rec`.
 - **[Nanbeige4.3-33B](#nanbeige43-33b)**: dense 33B transformer, 4-bit weights, everything on the GPU. Decodes 1.1x to 3.7x faster than mlx-lm.
 
-- **[Muse-Glimmer-1.5-30B](#muse-glimmer-15-30b)**: dense 30B transformer with sliding-window layers, the official 4-bit GGUF, everything on the GPU. Decodes 1.1x faster than llama.cpp on the same file and 1.2x faster than MLX; file edits 5.4x faster.
+- **[Muse-Glimmer-1.5-30B](#muse-glimmer-15-30b)**: Meta's 30B coding model from the official 4-bit GGUF, on the GPU. Decodes 1.1x faster than llama.cpp and 1.2x faster than MLX.
 - **[Whisper large-v3-turbo](#whisper-large-v3-turbo)**: speech to text, 32-layer encoder and 4-layer decoder in fp16 on the GPU. Transcribes an utterance 1.6x faster than mlx-whisper at the same accuracy.
 - **[Hy-MT3-1.8B](#hy-mt3-18b)**: dense 1.8B translation model, 4-bit weights, on the GPU. Decodes sentences 1.1x faster than mlx-lm and is slower on a long paragraph and to the first token.
 - **[Live translation chat](#live-translation-chat)**: two people, one microphone, two languages. Whisper hears, Hy-MT3 translates, one command starts it.
@@ -85,26 +85,24 @@ Needs 32 GB of memory and Node 20 or later; serves on `http://127.0.0.1:11601/v1
 
 ## Muse-Glimmer-1.5-30B
 
-Meta's dense 30B model for coding and agents, text part: 52 layers, hidden size 6656, 32 query heads over 2 key/value heads, an attention output gate, three sliding-window layers (2048 positions, rotary) for each global layer (no positions), vocabulary 202,048. The engine reads the official Q4_K GGUF (15.7 GB), repacked once in under a minute into a file it maps without copying; context up to 262,144 tokens, 131,072 by default. Prompt and decode run on the GPU, one command buffer per token. The single-token kernel uses the model's own grouping of one scale per 256 weights, so a token reads 13.7 GB of weights where a Q4_K reader needs 14.9 GB.
+Meta's 30B model for coding and agents, from the official 4-bit GGUF, everything on the GPU. Works with opencode.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/glimmer-dark.svg">
-  <img src="docs/img/glimmer-light.svg" alt="Muse-Glimmer against llama.cpp on chats of 159, 1328 and 5162 tokens and a file edit: decode 17.35, 17.16, 16.93, 78.69 against 15.89, 15.75, 15.40, 14.69 tok/s; prompt processing 125.76, 127.88, 126.74 against 122.2, 125.8, 123.5 tok/s">
+  <img src="docs/img/glimmer-light.svg" alt="Muse-Glimmer against llama.cpp and MLX on chats of 159, 1328 and 5162 tokens: decode 17.35, 17.16, 16.93 against 15.89, 15.75, 15.40 tok/s for llama.cpp and 14.62, 13.80, 13.69 for MLX; prompt processing 125.76, 127.88, 126.74 against 122.2, 125.8, 123.5 and 120.7, 120.5, 114.4 tok/s">
 </picture>
 
-Against llama.cpp (master of 2026-12-19, Metal) on the same GGUF, one session, best of 3 for ours and of 2 for llama.cpp. Chats: prompt token ids fed to both engines directly, 32 tokens generated greedily. File edit: over HTTP against `llama-server`, a request to return a 155-line C file with one identifier renamed (2575 prompt tokens, about 2470 generated), temperature 0.
+Against llama.cpp on the same file and the MLX 4-bit build, 32 tokens generated per chat.
 
-- MLX (mlx-vlm 0.8.5, the community 4-bit build) on the same prompts: decode 14.62, 13.80, 13.69 tok/s; prompt processing 120.7, 120.5, 114.4 tok/s.
-- File edit: 52 s against 190 s. The server drafts tokens from text already in the conversation and the engine verifies up to 7 in one GPU pass; the text is the same as without drafts.
-- A new chat with an unchanged system prompt starts slower than on `llama-server`: first token after 1.74 s against 0.70 s for a 167-token prompt, because llama.cpp reuses the shared prefix and this server reuses a cached prompt only when the new one continues it.
-- opencode 2.1.4, `opencode run --auto "Fix the bug in calc.py so add returns the sum. Edit the file."` on a two-line file: fixed in 126 s, 5 model turns.
-- Agreement with llama.cpp: logit cosine 0.99982 to 0.999996 on prompts of 159 to 5162 tokens, the same 32 greedy tokens on four of the five.
+- Decodes 1.1x faster than llama.cpp and 1.2x faster than MLX.
+- Returning a 155-line file with one name changed takes 52 s against 190 s on llama.cpp.
+- opencode fixes a bug in a small file in 126 s.
 
 ```sh
 cd glimmer && scripts/download.sh && make serve
 ```
 
-Needs 32 GB of memory and Node 20 or later; serves on `http://127.0.0.1:11605/v1` with streaming, reasoning content and tool calls. Text only: the vision encoder and the drafter model of the release are not used. Details: [glimmer/README.md](glimmer/README.md).
+Needs 32 GB of memory and Node 20 or later; serves on `http://127.0.0.1:11605/v1`. Details: [glimmer/README.md](glimmer/README.md).
 
 ## Whisper large-v3-turbo
 

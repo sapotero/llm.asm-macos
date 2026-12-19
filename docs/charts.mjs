@@ -1,8 +1,8 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 
 const themes = {
-  light: { ink: '#191919', dim: '#666666', axis: '#c2c2c2', ours: '#257de0', ref: '#f47230' },
-  dark: { ink: '#efefef', dim: '#9c9c9c', axis: '#474747', ours: '#338ced', ref: '#e76624' },
+  light: { ink: '#191919', dim: '#666666', axis: '#c2c2c2', ours: '#257de0', ref: '#f47230', ref2: '#2a9d6f' },
+  dark: { ink: '#efefef', dim: '#9c9c9c', axis: '#474747', ours: '#338ced', ref: '#e76624', ref2: '#3bb583' },
 }
 
 const charts = {
@@ -31,11 +31,11 @@ const charts = {
     ],
   },
   glimmer: {
-    ref: 'llama.cpp',
-    rows: ['159-token chat', '1328-token chat', '5162-token chat', 'file edit'],
+    refs: ['llama.cpp', 'MLX'],
+    rows: ['159-token chat', '1328-token chat', '5162-token chat'],
     panels: [
-      { title: 'Decode, tok/s', note: 'higher is better', data: [['17.35', '15.89'], ['17.16', '15.75'], ['16.93', '15.40'], ['78.69', '14.69']] },
-      { title: 'Prompt processing, tok/s', note: 'higher is better', data: [['125.76', '122.2'], ['127.88', '125.8'], ['126.74', '123.5'], null] },
+      { title: 'Decode, tok/s', note: 'higher is better', data: [['17.35', '15.89', '14.62'], ['17.16', '15.75', '13.80'], ['16.93', '15.40', '13.69']] },
+      { title: 'Prompt processing, tok/s', note: 'higher is better', data: [['125.76', '122.2', '120.7'], ['127.88', '125.8', '120.5'], ['126.74', '123.5', '114.4']] },
     ],
   },
   whisper: {
@@ -66,15 +66,20 @@ function bar(x, y, len, fill) {
 }
 
 function render(name, c, t) {
-  const height = TOP + c.rows.length * ROW
+  const refs = c.refs ?? [c.ref]
+  const fills = [t.ours, t.ref, t.ref2]
+  const bars = (1 + refs.length) * (BAR + 2)
+  const row = Math.max(ROW, bars + 14)
+  const mid = bars / 2 + 3
+  const height = TOP + c.rows.length * row
   const out = [
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${WIDTH} ${height}" width="${WIDTH}" height="${height}" role="img" font-family="${FONT}" font-size="12">`,
-    `<title>${name}: llm.asm-macos against ${c.ref}</title>`,
+    `<title>${name}: llm.asm-macos against ${refs.join(' and ')}</title>`,
     `<rect x="${LABEL}" y="6" width="10" height="10" rx="2" fill="${t.ours}"/><text x="${LABEL + 16}" y="15" fill="${t.ink}">llm.asm-macos</text>`,
-    `<rect x="${LABEL + 120}" y="6" width="10" height="10" rx="2" fill="${t.ref}"/><text x="${LABEL + 136}" y="15" fill="${t.ink}">${c.ref}</text>`,
+    ...refs.map((r, i) => `<rect x="${LABEL + 120 + i * 100}" y="6" width="10" height="10" rx="2" fill="${fills[i + 1]}"/><text x="${LABEL + 136 + i * 100}" y="15" fill="${t.ink}">${r}</text>`),
   ]
-  c.rows.forEach((row, i) => {
-    out.push(`<text x="${LABEL - 12}" y="${TOP + i * ROW + BAR + 5}" text-anchor="end" fill="${t.ink}">${row}</text>`)
+  c.rows.forEach((label, i) => {
+    out.push(`<text x="${LABEL - 12}" y="${TOP + i * row + mid}" text-anchor="end" fill="${t.ink}">${label}</text>`)
   })
   c.panels.forEach((p, k) => {
     const x = LABEL + k * (PANEL + GAP)
@@ -82,12 +87,13 @@ function render(name, c, t) {
     out.push(`<text x="${x}" y="48" font-size="13" font-weight="600" fill="${t.ink}">${p.title}<tspan dx="8" font-weight="400" font-size="12" fill="${t.dim}">${p.note}</tspan></text>`)
     out.push(`<path d="M${x - 0.5} ${TOP - 8}V${height - 8}" stroke="${t.axis}"/>`)
     p.data.forEach((pair, i) => {
-      const y = TOP + i * ROW
-      if (!pair) return out.push(`<text x="${x + 8}" y="${y + BAR + 5}" fill="${t.dim}">not measured</text>`)
+      const y = TOP + i * row
+      if (!pair) return out.push(`<text x="${x + 8}" y="${y + mid}" fill="${t.dim}">not measured</text>`)
       pair.forEach((v, s) => {
+        if (v == null) return
         const len = (Number(v) / max) * (PANEL - TIP)
         const by = y + s * (BAR + 2)
-        out.push(bar(x, by, len, s ? t.ref : t.ours))
+        out.push(bar(x, by, len, fills[s]))
         out.push(`<text x="${x + Math.max(len, 4) + 6}" y="${by + 11}"${s ? '' : ' font-weight="600"'} fill="${t.ink}">${v}</text>`)
       })
     })

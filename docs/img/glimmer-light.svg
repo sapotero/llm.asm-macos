@@ -1,42 +1,49 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 856 256" width="856" height="256" role="img" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, sans-serif" font-size="12">
-<title>glimmer: llm.asm-macos against llama.cpp</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 856 258" width="856" height="258" role="img" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, sans-serif" font-size="12">
+<title>glimmer: llm.asm-macos against llama.cpp and MLX</title>
 <rect x="132" y="6" width="10" height="10" rx="2" fill="#257de0"/><text x="148" y="15" fill="#191919">llm.asm-macos</text>
 <rect x="252" y="6" width="10" height="10" rx="2" fill="#f47230"/><text x="268" y="15" fill="#191919">llama.cpp</text>
-<text x="120" y="91" text-anchor="end" fill="#191919">159-token chat</text>
-<text x="120" y="137" text-anchor="end" fill="#191919">1328-token chat</text>
-<text x="120" y="183" text-anchor="end" fill="#191919">5162-token chat</text>
-<text x="120" y="229" text-anchor="end" fill="#191919">file edit</text>
+<rect x="352" y="6" width="10" height="10" rx="2" fill="#2a9d6f"/><text x="368" y="15" fill="#191919">MLX</text>
+<text x="120" y="99" text-anchor="end" fill="#191919">159-token chat</text>
+<text x="120" y="161" text-anchor="end" fill="#191919">1328-token chat</text>
+<text x="120" y="223" text-anchor="end" fill="#191919">5162-token chat</text>
 <text x="132" y="48" font-size="13" font-weight="600" fill="#191919">Decode, tok/s<tspan dx="8" font-weight="400" font-size="12" fill="#666666">higher is better</tspan></text>
-<path d="M131.5 64V248" stroke="#c2c2c2"/>
-<path d="M132 72h59.49980937857416a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H132z" fill="#257de0"/>
-<text x="201.49980937857416" y="83" font-weight="600" fill="#191919">17.35</text>
-<path d="M132 88h54.156309569195585a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H132z" fill="#f47230"/>
-<text x="196.15630956919557" y="99" fill="#191919">15.89</text>
-<path d="M132 118h58.80442241707968a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H132z" fill="#257de0"/>
-<text x="200.80442241707968" y="129" font-weight="600" fill="#191919">17.16</text>
-<path d="M132 134h53.64391917651544a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H132z" fill="#f47230"/>
-<text x="195.64391917651545" y="145" fill="#191919">15.75</text>
-<path d="M132 164h57.962638200533746a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H132z" fill="#257de0"/>
-<text x="199.96263820053375" y="175" font-weight="600" fill="#191919">16.93</text>
-<path d="M132 180h52.362943194815095a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H132z" fill="#f47230"/>
-<text x="194.3629431948151" y="191" fill="#191919">15.40</text>
-<path d="M132 210h284a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H132z" fill="#257de0"/>
-<text x="426" y="221" font-weight="600" fill="#191919">78.69</text>
-<path d="M132 226h49.764391917651544a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H132z" fill="#f47230"/>
-<text x="191.76439191765155" y="237" fill="#191919">14.69</text>
+<path d="M131.5 64V250" stroke="#c2c2c2"/>
+<path d="M132 72h284a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H132z" fill="#257de0"/>
+<text x="426" y="83" font-weight="600" fill="#191919">17.35</text>
+<path d="M132 88h259.76484149855906a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H132z" fill="#f47230"/>
+<text x="401.76484149855906" y="99" fill="#191919">15.89</text>
+<path d="M132 104h238.68357348703168a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H132z" fill="#2a9d6f"/>
+<text x="380.6835734870317" y="115" fill="#191919">14.62</text>
+<path d="M132 134h280.8461095100864a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H132z" fill="#257de0"/>
+<text x="422.8461095100864" y="145" font-weight="600" fill="#191919">17.16</text>
+<path d="M132 150h257.4409221902017a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H132z" fill="#f47230"/>
+<text x="399.4409221902017" y="161" fill="#191919">15.75</text>
+<path d="M132 166h225.07204610951007a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H132z" fill="#2a9d6f"/>
+<text x="367.0720461095101" y="177" fill="#191919">13.80</text>
+<path d="M132 196h277.0282420749279a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H132z" fill="#257de0"/>
+<text x="419.0282420749279" y="207" font-weight="600" fill="#191919">16.93</text>
+<path d="M132 212h251.63112391930832a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H132z" fill="#f47230"/>
+<text x="393.6311239193083" y="223" fill="#191919">15.40</text>
+<path d="M132 228h223.2461095100864a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H132z" fill="#2a9d6f"/>
+<text x="365.2461095100864" y="239" fill="#191919">13.69</text>
 <text x="506" y="48" font-size="13" font-weight="600" fill="#191919">Prompt processing, tok/s<tspan dx="8" font-weight="400" font-size="12" fill="#666666">higher is better</tspan></text>
-<path d="M505.5 64V248" stroke="#c2c2c2"/>
+<path d="M505.5 64V250" stroke="#c2c2c2"/>
 <path d="M506 72h279.2255239286832a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H506z" fill="#257de0"/>
 <text x="795.2255239286832" y="83" font-weight="600" fill="#191919">125.76</text>
 <path d="M506 88h271.20800750703785a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H506z" fill="#f47230"/>
 <text x="787.2080075070378" y="99" fill="#191919">122.2</text>
-<path d="M506 118h284a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H506z" fill="#257de0"/>
-<text x="800" y="129" font-weight="600" fill="#191919">127.88</text>
-<path d="M506 134h279.31560838285895a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H506z" fill="#f47230"/>
-<text x="795.315608382859" y="145" fill="#191919">125.8</text>
-<path d="M506 164h281.43259305598997a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H506z" fill="#257de0"/>
-<text x="797.43259305599" y="175" font-weight="600" fill="#191919">126.74</text>
-<path d="M506 180h274.135752267751a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H506z" fill="#f47230"/>
-<text x="790.1357522677511" y="191" fill="#191919">123.5</text>
-<text x="514" y="229" fill="#666666">not measured</text>
+<path d="M506 104h267.82984047544574a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H506z" fill="#2a9d6f"/>
+<text x="783.8298404754457" y="115" fill="#191919">120.7</text>
+<path d="M506 134h284a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H506z" fill="#257de0"/>
+<text x="800" y="145" font-weight="600" fill="#191919">127.88</text>
+<path d="M506 150h279.31560838285895a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H506z" fill="#f47230"/>
+<text x="795.315608382859" y="161" fill="#191919">125.8</text>
+<path d="M506 166h267.3794182045668a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H506z" fill="#2a9d6f"/>
+<text x="783.3794182045667" y="177" fill="#191919">120.5</text>
+<path d="M506 196h281.43259305598997a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H506z" fill="#257de0"/>
+<text x="797.43259305599" y="207" font-weight="600" fill="#191919">126.74</text>
+<path d="M506 212h274.135752267751a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H506z" fill="#f47230"/>
+<text x="790.1357522677511" y="223" fill="#191919">123.5</text>
+<path d="M506 228h253.64153894275887a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H506z" fill="#2a9d6f"/>
+<text x="769.6415389427589" y="239" fill="#191919">114.4</text>
 </svg>
