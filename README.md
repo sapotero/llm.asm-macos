@@ -112,6 +112,8 @@ NVIDIA's 4B looped model: a 24-layer block of Gated DeltaProduct, attention and 
 cd dory2 && scripts/download.sh && make serve
 ```
 
+A new session with the same 13,448-token system prompt gets its first token in 0.22 s against 0.19 s on llama.cpp (25.00 s and 28.85 s cold).
+
 NVIDIA's NVFP4 release (3.50 GB, 4-bit and 8-bit matrices) decodes at 50.78 / 50.09 / 50.26 tok/s on the same prompts, prefill level with BF16:
 
 ```sh

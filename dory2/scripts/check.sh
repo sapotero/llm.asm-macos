@@ -33,6 +33,7 @@ if [ -f models/dory2.0-4b-nvfp4/model-00001-of-00002.safetensors ]; then
 fi
 step stop stop
 step server node tests/server_test.mjs
+step snap node tests/snap_test.mjs
 
 if [ -n "$failed" ]; then
   echo "check failed:$failed"

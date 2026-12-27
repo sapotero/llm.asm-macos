@@ -67,6 +67,8 @@
 #define MAX_TOP_LOGPROBS 20
 
 #define SNAP_TAIL 6
+#define SNAP_MARK 11
+#define SNAP_SLOTS 9
 #define GPU_MIN_BLOCK 32
 #define GPU_MAX_BLOCK 2048
 

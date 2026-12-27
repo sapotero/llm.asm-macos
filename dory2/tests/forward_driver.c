@@ -15,6 +15,7 @@
 #define REPLAY 4
 #define SPLIT 77
 #define SPLIT_TOL 0.05
+#define SHARED 100
 
 extern unsigned char g_ctx[];
 int model_load(const char *dir, long ctx, long threads);
@@ -111,7 +112,7 @@ static int fixture(const char *fix, const char *nn) {
 }
 
 static int state(const char *fix) {
-    static int ids[MAX_IDS], want[MAX_IDS];
+    static int ids[MAX_IDS], want[MAX_IDS], other[SHARED + GREEDY];
     static float whole[VOCAB], step[REPLAY][VOCAB];
     long n = read_ids(fix, "03", "ids", ids);
     if (read_ids(fix, "03", "greedy", want) != GREEDY) return 1;
@@ -130,7 +131,6 @@ static int state(const char *fix) {
     }
     memcpy(slot(CTX_K_SLIDE), snap, SLIDE_REGION);
     memcpy(slot(CTX_V_SLIDE), snap + SLIDE_REGION, SLIDE_REGION);
-    free(snap);
     memset(logits(), 0, sizeof whole);
     model_forward_block(&ids[n - 1], 1, n - 1, 1);
     double again = maxdiff(whole, logits());
@@ -138,9 +138,25 @@ static int state(const char *fix) {
         model_forward_block(&want[i], 1, n + i, 1);
         again = fmax(again, maxdiff(step[i], logits()));
     }
+    memcpy(other, ids, SHARED * sizeof *ids);
+    memcpy(other + SHARED, want, GREEDY * sizeof *want);
+    run(other, 0, SHARED, 0);
+    run(other, SHARED, SHARED + GREEDY, 0);
+    memcpy(whole, logits(), sizeof whole);
+    run(ids, 0, SHARED, 0);
+    memcpy(snap, slot(CTX_K_SLIDE), SLIDE_REGION);
+    memcpy(snap + SLIDE_REGION, slot(CTX_V_SLIDE), SLIDE_REGION);
+    run(ids, SHARED, n, 0);
+    memcpy(slot(CTX_K_SLIDE), snap, SLIDE_REGION);
+    memcpy(slot(CTX_V_SLIDE), snap + SLIDE_REGION, SLIDE_REGION);
+    free(snap);
+    run(other, SHARED, SHARED + GREEDY, 0);
+    double shared = maxdiff(whole, logits());
     printf("state: %ld tokens in blocks of %d against one block, largest logit difference %.4g; snapshot after the prompt restored, "
-           "last prompt token and %d tokens run again, largest logit difference %g\n", n, SPLIT, split, REPLAY, again);
-    return !(split <= SPLIT_TOL && again == 0);
+           "last prompt token and %d tokens run again, largest logit difference %g; snapshot after %d shared tokens restored under "
+           "another prompt's caches, %d other tokens against a cold run, largest logit difference %g\n",
+           n, SPLIT, split, REPLAY, again, SHARED, GREEDY, shared);
+    return !(split <= SPLIT_TOL && again == 0 && shared == 0);
 }
 
 int main(int argc, char **argv) {

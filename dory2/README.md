@@ -30,7 +30,7 @@ The engine reads the GGUF when the model directory holds it and the two safetens
 
 ## Server
 
-`make serve` runs `node ../lib/server/server.mjs` with `server/chat.mjs` on `http://127.0.0.1:11606/v1`, model `dory2`. The prompt is rendered byte-identically to the official chat template. Reasoning comes back as `reasoning_content`, `<tool_call><function=...><parameter=...>` blocks as `tool_calls` (parser in `lib/server/toolcall.mjs`, shared with Nanbeige). `enable_thinking` false, top level or in `chat_template_kwargs`, turns reasoning off. Stops on `<|im_end|>` and `</s>`. The server snapshots the GDP and convolution state with the logits 6 tokens before the end of each prompt and reuses it for a repeated prompt or a follow-up turn. Drafts are off for this model.
+`make serve` runs `node ../lib/server/server.mjs` with `server/chat.mjs` on `http://127.0.0.1:11606/v1`, model `dory2`. The prompt is rendered byte-identically to the official chat template. Reasoning comes back as `reasoning_content`, `<tool_call><function=...><parameter=...>` blocks as `tool_calls` (parser in `lib/server/toolcall.mjs`, shared with Nanbeige). `enable_thinking` false, top level or in `chat_template_kwargs`, turns reasoning off. Stops on `<|im_end|>` and `</s>`. The server snapshots the GDP and convolution state (52 MB) after each `<|im_end|>` of a prompt and keeps the first one and the newest 8; `SNAPS=N` sets the count (1 to 64, default 9, 469 MB when full). A new prompt restores the newest snapshot inside its common token prefix with the tokens in the KV caches and runs the rest: a new session with the same system message, a follow-up turn, an edited last message. `cached_tokens` in the usage is the restored length. A prompt without `<|im_end|>` gets one snapshot 6 tokens before its end. Drafts are off for this model.
 
 ## Use with opencode
 
@@ -38,16 +38,17 @@ The engine reads the GGUF when the model directory holds it and the two safetens
 OPENCODE_CONFIG=/path/to/llm.asm-macos/dory2/opencode.jsonc opencode -m asm/dory2
 ```
 
-The config defines a provider `asm` with `baseURL` `http://127.0.0.1:11606/v1` and a model `dory2` with a 262144-token context and `max_completion_tokens` 8192. opencode 2.1.4, `opencode run --standalone --auto "Fix the bug in calc.py so add returns the sum. Edit the file."` on a two-line file, High Power mode, one run, temperature 1.0: fixed in 45.6 s with 5 model turns, against 49.0 s with 5 model turns on `llama-server`.
+The config defines a provider `asm` with `baseURL` `http://127.0.0.1:11606/v1` and a model `dory2` with a 262144-token context and `max_completion_tokens` 8192. opencode 2.1.4, `opencode run --standalone --auto "Fix the bug in calc.py so add returns the sum. Edit the file."` on a two-line file, a system message of about 13,500 tokens, High Power mode, temperature 1.0, sessions in a row against one server: fixed in 40.4 s, 14.5 s and 18.2 s, against 49.0 s and 16.6 s on `llama-server`; 36.3 s and 36.2 s before the message snapshots.
 
 ## Checks
 
 `make check`:
 
 - `toktest`: 18 fixtures against HF `tokenizers` 1.0.0 (prose, code with CRLF, numbers, unicode marks, CJK, emoji, special tokens);
-- `build/forward_driver`: the 3 fixtures in `tests/fixtures/gen/` (23, 26 and 210 tokens) against llama.cpp logits on the same GGUF at K=2: cosine 0.999982, 0.999991, 0.999991, same argmax, 32 of 32 greedy ids free-running and teacher-forced; the 210-token prompt in blocks of 77 against one block and a restored snapshot run again, largest logit difference 0;
+- `build/forward_driver`: the 3 fixtures in `tests/fixtures/gen/` (23, 26 and 210 tokens) against llama.cpp logits on the same GGUF at K=2: cosine 0.999982, 0.999991, 0.999991, same argmax, 32 of 32 greedy ids free-running and teacher-forced; the 210-token prompt in blocks of 77 against one block and a restored snapshot run again, largest logit difference 0; a snapshot after 100 shared tokens restored under the caches of another prompt, 32 other tokens against a cold run, largest logit difference 0;
 - K=1 against `tests/ref.c`, a C reference of the whole model: cosine 1.000000, 32 of 32 greedy ids;
-- stop on `<|im_end|>`, and `tests/server_test.mjs` (16 render fixtures, reasoning, tool calls, parallel and truncated tool calls, thinking off, stop, errors).
+- stop on `<|im_end|>`, and `tests/server_test.mjs` (16 render fixtures, reasoning, tool calls, parallel and truncated tool calls, thinking off, stop, errors);
+- `tests/snap_test.mjs`, the engine behind the server with `SNAPS=3`: the same system message with another user message (405 of 422 tokens reused), a follow-up turn, the same history with another user message (423 of 439), the first prompt again, another system message, a repeated prompt without messages; `cached_tokens` equals the token count up to the restored `<|im_end|>`, 252 logprobs (6 tokens with 20 alternatives, two prompts) against cold runs of the same prompts, largest difference 0.
 
 `make longtest`: 3166 tokens, cosine 0.999994, 32 of 32 greedy ids. `make reftest`: `tests/ref.c` against llama.cpp, cosine 0.999982 to 0.999992, 32 of 32 greedy ids at K=1 and K=2 on the three fixtures.
 
@@ -60,6 +61,14 @@ Apple M4 Pro, 48 GB, High Power mode (`pmset -g` `powermode 2`), 2026-12-27. `bu
 - K=4, 1901 tokens: prefill 350.26 tok/s, decode 13.96 tok/s
 
 Weights read per decoded token: 7.23 GB at K=1, 10.19 GB at K=2, 16.11 GB at K=4. Memory at the default context: 8.1 GB resident (the mapped GGUF), 220 MB footprint; KV caches 36,864 bytes per token at K=2.
+
+Server, time to the first token, a system message of 13,448 tokens with a user message, then the same system message with another user message, then the first prompt again (13,468, 13,470 and 13,468 tokens), each engine alone:
+
+- 25.00 s, 0.22 s, 0.22 s, 13,448 cached tokens in the second and third
+- before the message snapshots: 24.62 s, 24.44 s, 24.69 s
+- `llama-server`: 28.85 s, 0.19 s, 0.15 s
+
+Engine footprint with 9 snapshots after three opencode sessions and 19,000 tokens in the caches: 621 MB.
 
 ## NVFP4
 
@@ -74,7 +83,7 @@ Kernels in `lib/gpu.metal`: `mv8` and `mv4` for one token, `mb8` and `mb4` for b
 
 Checks:
 
-- `make nvfp4test`, part of `make check` when the shards are present: the engine against `tests/ref.c` on the same files at K=2 (fixtures in `tests/fixtures/nvfp4`, written by `make nvfp4ref`): cosine 1.000000 on 01, 02 and 03, largest logit difference 0.0036, 0.0029, 0.0051, same argmax, 32 of 32 greedy ids free-running and teacher-forced; blocks of 77 against one block and a restored snapshot, largest logit difference 0.
+- `make nvfp4test`, part of `make check` when the shards are present: the engine against `tests/ref.c` on the same files at K=2 (fixtures in `tests/fixtures/nvfp4`, written by `make nvfp4ref`): cosine 1.000000 on 01, 02 and 03, largest logit difference 0.0036, 0.0029, 0.0051, same argmax, 32 of 32 greedy ids free-running and teacher-forced; blocks of 77 against one block, a restored snapshot and a snapshot restored under the caches of another prompt, largest logit difference 0.
 - `make nvfp4quality`: NVFP4 against the BF16 llama.cpp logits at K=2 on 01 to 04 (23, 26, 210, 3166 tokens): cosine 0.977110, 0.984100, 0.957918, 0.980142, largest logit difference 3.90, 3.02, 4.16, 2.70, same argmax, 32 of 32 BF16 greedy ids teacher-forced on all four.
 
 Numbers with the command of the Numbers section, both sets in one session, BF16 against NVFP4, best of 3:
@@ -109,6 +118,10 @@ Low Power mode, K=2, 1901 tokens unless noted.
 - Kept: BF16 weight tiles in `mb` (`simdgroup_bfloat8x8`) and no matrix work for simdgroups past the end of a block: prefill 338.0 to 346.5 tok/s.
 - Rejected: single-token attention through `attn`, 0.52 against 0.43 ms; `mb` with 128x64 tiles, 263.7 against 300.7 tok/s; a per-simdgroup loop count, 130 tok/s; transposed loads, +7 % time; 64-wide chunks, +11 %; half activations, 4 to 7 % faster and not exact; `mvb` with 8 rows per simdgroup, 16.6 against 16.9 to 17.4 tok/s; no barriers between stages (timing only), 18.1 against 17.8 tok/s.
 
+High Power mode, K=2, BF16, server.
+
+- Kept: state snapshots after `<|im_end|>`, the first of a prompt and the newest 8, restored inside the common prefix with the cached tokens: first token of a new session on a 13,448-token system message 24.44 to 0.22 s; opencode task, second session 36.2 to 14.5 s. One snapshot 6 tokens before the end of the prompt before.
+
 High Power mode, K=2, NVFP4 set, decode on fixture 01 unless noted.
 
 - Kept: E2M1 through a table of 256 float pairs, one lookup per byte, in `mv4`: decode 45.4 to 49.6 tok/s against shifts and a select per code.
@@ -125,7 +138,8 @@ High Power mode, K=2, NVFP4 set, decode on fixture 01 unless noted.
 - Per-loop KV caching only; last-loop caching and self-speculative decoding are not implemented.
 - The loop count is set per process, not per request.
 - JSON-schema constrained decoding and `tool_choice: required` are not implemented.
-- The opencode task is one run per engine at temperature 1.0.
+- The opencode task is three sessions on this engine and two on `llama-server` at temperature 1.0.
+- The KV caches hold one token sequence: a prompt with another system message drops the snapshots past the common prefix.
 
 ## Links
 
