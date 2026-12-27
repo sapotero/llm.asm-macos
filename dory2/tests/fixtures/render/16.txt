@@ -1,0 +1,143 @@
+<|im_start|>system
+# Tools
+
+You have access to the following functions:
+
+<tools>
+<function>
+<name>run</name>
+<parameters>
+<parameter>
+<name>text</name>
+<type>string</type>
+</parameter>
+<parameter>
+<name>code</name>
+<type>string</type>
+</parameter>
+<parameter>
+<name>flag</name>
+<type>boolean</type>
+</parameter>
+<parameter>
+<name>off</name>
+<type>boolean</type>
+</parameter>
+<parameter>
+<name>none</name>
+<type>['integer', 'null']</type>
+</parameter>
+<parameter>
+<name>n</name>
+<type>number</type>
+</parameter>
+<parameter>
+<name>count</name>
+<type>integer</type>
+</parameter>
+<parameter>
+<name>obj</name>
+<type>object</type>
+</parameter>
+<parameter>
+<name>arr</name>
+<type>array</type>
+</parameter>
+<parameter>
+<name>empty</name>
+<type>string</type>
+</parameter>
+<parameter>
+<name>digits</name>
+<type>string</type>
+</parameter>
+<parameter>
+<name>tricky</name>
+<type>string</type>
+</parameter>
+</parameters>
+</function>
+</tools>
+
+If you choose to call a function ONLY reply in the following format with NO suffix:
+
+<tool_call>
+<function=example_function_name>
+<parameter=example_parameter_1>
+value_1
+</parameter>
+<parameter=example_parameter_2>
+This is the value for the second parameter
+that can span
+multiple lines
+</parameter>
+</function>
+</tool_call>
+
+<IMPORTANT>
+Reminder:
+- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags
+- Required parameters MUST be specified
+- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after
+- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls
+</IMPORTANT><|im_end|>
+<|im_start|>user
+Run it.<|im_end|>
+<|im_start|>assistant
+<think>
+Running.
+</think>
+<tool_call>
+<function=run>
+<parameter=text>
+ padded 
+</parameter>
+<parameter=code>
+int main(void) {
+	return a < b && c > d;
+}
+
+</parameter>
+<parameter=flag>
+True
+</parameter>
+<parameter=off>
+False
+</parameter>
+<parameter=none>
+None
+</parameter>
+<parameter=n>
+-1.5
+</parameter>
+<parameter=count>
+42
+</parameter>
+<parameter=obj>
+{"a": [1, {"b": null}], "s": "é"}
+</parameter>
+<parameter=arr>
+["src", 2, false]
+</parameter>
+<parameter=empty>
+
+</parameter>
+<parameter=digits>
+123
+</parameter>
+<parameter=tricky>
+a </parameter> b <|im_end|> c </function> d <b>&amp;</b>
+</parameter>
+<parameter=extra>
+[7]
+</parameter>
+</function>
+</tool_call>
+<|im_end|>
+<|im_start|>user
+<tool_response>
+ok
+</tool_response>
+<|im_end|>
+<|im_start|>assistant
+<think>

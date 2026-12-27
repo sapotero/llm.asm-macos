@@ -1,0 +1,11 @@
+<|im_start|>system
+<|im_end|>
+<|im_start|>user
+Name a colour.<|im_end|>
+<|im_start|>assistant
+<think></think>Blue.<|im_end|>
+<|im_start|>user
+Another one.
+On two lines.<|im_end|>
+<|im_start|>assistant
+<think>

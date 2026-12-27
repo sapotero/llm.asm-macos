@@ -1,0 +1,33 @@
+{
+ "messages": [
+  {
+   "role": "user",
+   "content": "A"
+  },
+  {
+   "role": "assistant",
+   "content": "<think>\ninline\n</think>\n\nB"
+  },
+  {
+   "role": "user",
+   "content": "C"
+  },
+  {
+   "role": "assistant",
+   "content": "<think>\nlate</think>D"
+  },
+  {
+   "role": "assistant",
+   "content": "<think>open only"
+  },
+  {
+   "role": "assistant",
+   "content": "   "
+  },
+  {
+   "role": "assistant",
+   "content": "x</think>y",
+   "reasoning_content": "   "
+  }
+ ]
+}

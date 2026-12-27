@@ -84,6 +84,9 @@ flag_table:
     .quad   flag_serve, FLAG_BOOL, option_values + OPT_SERVE
     .quad   flag_profile, FLAG_BOOL, option_values + OPT_PROFILE
     .quad   flag_no_gpu, FLAG_BOOL, option_values + OPT_NO_GPU
+#ifdef MODEL_FLAG
+    .quad   flag_model_int, FLAG_INT, MODEL_FLAG_VALUE
+#endif
     .quad   flag_help_short, FLAG_HELP, 0
     .quad   flag_help_long, FLAG_HELP, 0
     .quad   0
@@ -115,6 +118,9 @@ flag_seed:          .asciz "--seed"
 flag_serve:         .asciz "--serve-stdio"
 flag_profile:       .asciz "--profile"
 flag_no_gpu:        .asciz "--no-gpu"
+#ifdef MODEL_FLAG
+flag_model_int:     .asciz MODEL_FLAG
+#endif
 flag_help_short:    .asciz "-h"
 flag_help_long:     .asciz "--help"
 default_model:      .asciz DEFAULT_MODEL
@@ -161,6 +167,9 @@ usage_text:
     .ascii  "  --serve-stdio        Serve requests on stdin/stdout\n"
     .ascii  "  --profile            Print time per operation for prefill and decode to stderr\n"
     .ascii  "  --no-gpu             Run prompt processing on the CPU only\n"
+#ifdef MODEL_FLAG
+    .ascii  MODEL_FLAG_HELP
+#endif
     .asciz  "  -h, --help           Show this help\n"
 
     .text

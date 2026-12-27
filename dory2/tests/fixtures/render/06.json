@@ -1,0 +1,135 @@
+{
+ "messages": [
+  {
+   "role": "system",
+   "content": "You are a coding agent."
+  },
+  {
+   "role": "user",
+   "content": "Fix it."
+  }
+ ],
+ "tools": [
+  {
+   "type": "function",
+   "function": {
+    "name": "get_weather",
+    "description": "Get the current weather for a city.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "city": {
+       "type": "string",
+       "description": "City name"
+      },
+      "unit": {
+       "type": "string",
+       "enum": [
+        "celsius",
+        "fahrenheit"
+       ]
+      }
+     },
+     "required": [
+      "city"
+     ]
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "edit_file",
+    "description": "  Edit a file.\nSecond line with <tags> & \"quotes\".  ",
+    "strict": true,
+    "parameters": {
+     "type": "object",
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#",
+     "properties": {
+      "path": {
+       "type": "string",
+       "description": " Absolute path ",
+       "minLength": 1,
+       "pattern": "^/.*"
+      },
+      "mode": {
+       "type": [
+        "string",
+        "null"
+       ],
+       "enum": [
+        "overwrite",
+        "append",
+        null
+       ],
+       "default": "overwrite"
+      },
+      "lines": {
+       "type": "array",
+       "items": {
+        "type": "integer"
+       },
+       "description": "Line numbers",
+       "maxItems": 10
+      },
+      "options": {
+       "type": "object",
+       "properties": {
+        "backup": {
+         "type": "boolean"
+        }
+       },
+       "required": [
+        "backup"
+       ],
+       "nullable": true
+      },
+      "count": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 2.5,
+       "default": 3,
+       "exclusiveMinimum": false
+      },
+      "label": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "number"
+        }
+       ],
+       "description": "Étiquette — 标签",
+       "default": null,
+       "title": "it's \"x\""
+      },
+      "any": {}
+     },
+     "required": [
+      "path",
+      "mode"
+     ]
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "noop"
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "now",
+    "description": "Current time",
+    "parameters": {
+     "type": "object",
+     "properties": {}
+    }
+   }
+  }
+ ]
+}

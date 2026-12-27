@@ -1,0 +1,21 @@
+<|im_start|>system
+<|im_end|>
+<|im_start|>user
+A<|im_end|>
+<|im_start|>assistant
+<think></think>
+
+B<|im_end|>
+<|im_start|>user
+C<|im_end|>
+<|im_start|>assistant
+<think>
+late</think>D<|im_end|>
+<|im_start|>assistant
+<think>open only<|im_end|>
+<|im_start|>assistant
+<think></think><|im_end|>
+<|im_start|>assistant
+x</think>y<|im_end|>
+<|im_start|>assistant
+<think>

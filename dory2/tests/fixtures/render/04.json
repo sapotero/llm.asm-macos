@@ -1,0 +1,30 @@
+{
+ "messages": [
+  {
+   "role": "system",
+   "content": "Be brief."
+  },
+  {
+   "role": "user",
+   "content": "2+2?"
+  },
+  {
+   "role": "assistant",
+   "content": "4",
+   "reasoning_content": "Simple sum.\n"
+  },
+  {
+   "role": "user",
+   "content": "3+3?"
+  },
+  {
+   "role": "assistant",
+   "content": "\n\n6\n",
+   "reasoning_content": "Another sum.\n"
+  },
+  {
+   "role": "user",
+   "content": "And 4+4?"
+  }
+ ]
+}

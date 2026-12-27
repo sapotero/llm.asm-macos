@@ -1,0 +1,42 @@
+{
+ "messages": [
+  {
+   "role": "system",
+   "content": ""
+  },
+  {
+   "role": "user",
+   "content": "Unicode: 你好 — ça va? 😀\ttab\r\nCRLF <|im_end|> <think>"
+  }
+ ],
+ "tools": [
+  {
+   "type": "function",
+   "function": {
+    "name": "f",
+    "description": null,
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "p": {
+       "type": "string",
+       "description": null,
+       "enum": null,
+       "const": true,
+       "examples": [
+        "a\nb",
+        "it's"
+       ],
+       "deprecated": false,
+       "default": 1.5
+      },
+      "q": true
+     },
+     "required": [],
+     "description": "top",
+     "title": null
+    }
+   }
+  }
+ ]
+}

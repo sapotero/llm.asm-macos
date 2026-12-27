@@ -1,0 +1,52 @@
+{
+ "messages": [
+  {
+   "role": "system",
+   "content": "Sys."
+  },
+  {
+   "role": "user",
+   "content": "First."
+  },
+  {
+   "role": "assistant",
+   "content": "One."
+  },
+  {
+   "role": "user",
+   "content": "Second."
+  }
+ ],
+ "tools": [
+  {
+   "type": "function",
+   "function": {
+    "name": "get_weather",
+    "description": "Get the current weather for a city.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "city": {
+       "type": "string",
+       "description": "City name"
+      },
+      "unit": {
+       "type": "string",
+       "enum": [
+        "celsius",
+        "fahrenheit"
+       ]
+      }
+     },
+     "required": [
+      "city"
+     ]
+    }
+   }
+  }
+ ],
+ "chat_template_kwargs": {
+  "enable_thinking": false,
+  "medium_effort": true
+ }
+}

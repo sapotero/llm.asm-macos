@@ -42,6 +42,12 @@
 #define S_STOP 184
 #define S_TPTR 192
 #define S_SNAP 200
+#define S_SNAP_AT 208
+#define S_SNAP_CAP 216
+#define S_SNAP_FROM 224
+#define S_SNAP_LAST 232
+#define S_SNAPS 240
+#define SNAP_MAX 64
 #ifdef DRAFT_MAX
 #define S_LOGITS 256
 #define S_DLEFT 264
@@ -92,6 +98,10 @@
 #ifdef DRAFT_MAX
     .zerofill __DATA,__bss,dblk,((DRAFT_MAX + 1) * 4),4
 #endif
+#ifdef SNAP_MARK
+    .zerofill __DATA,__bss,snap_pos,(SNAP_MAX * 8),4
+    .zerofill __DATA,__bss,snap_ptr,(SNAP_MAX * 8),4
+#endif
 
     .section __TEXT,__cstring,cstring_literals
 fmt_ready:  .asciz "R\n"
@@ -106,6 +116,9 @@ fmt_bad:    .asciz "X bad request line\n"
 fmt_long:   .asciz "X prompt does not fit the context\n"
 fmt_empty:  .asciz "X empty prompt\n"
 fmt_nosnap: .asciz "[asm-llm] serve: cannot map the snapshot region\n"
+#ifdef SNAP_MARK
+env_snaps:  .asciz "SNAPS"
+#endif
 #ifdef DRAFT_MAX
 fmt_draft:  .asciz "[asm-llm] drafts: %ld of %ld accepted\n"
 env_draft:  .asciz "DRAFT"
@@ -359,8 +372,28 @@ _serve_main:
     adr     x1, sig_handler
     bl      _signal
 #if SLIDE_REGION
+#ifdef SNAP_MARK
+    adr_of  x0, env_snaps
+    bl      _getenv
+    mov     x19, #SNAP_SLOTS
+    cbz     x0, Lsnap_cap
+    mov     x1, #0
+    mov     w2, #10
+    bl      _strtol
+    mov     x19, x0
+Lsnap_cap:
+    cmp     x19, #1
+    csinc   x19, x19, xzr, ge
+    cmp     x19, #SNAP_MAX
+    mov     x8, #SNAP_MAX
+    csel    x19, x19, x8, lo
+    str     x19, [x28, #S_SNAP_CAP]
+#endif
     mov     x0, #0
     mov32   x1, (2 * SLIDE_REGION)
+#ifdef SNAP_MARK
+    mul     x1, x1, x19
+#endif
     mov     w2, #SYS_PROT_READ_WRITE
     mov     w3, #SYS_MAP_ANON_PRIVATE
     mov     w4, #-1
@@ -374,7 +407,17 @@ _serve_main:
     mov     w0, #1
     bl      _exit
 Lsnap_ok:
+#ifdef SNAP_MARK
+    adr_of  x8, snap_ptr
+    mov32   x9, (2 * SLIDE_REGION)
+Lsnap_fill:
+    sub     x19, x19, #1
+    madd    x10, x19, x9, x0
+    str     x10, [x8, x19, lsl #3]
+    cbnz    x19, Lsnap_fill
+#else
     str     x0, [x28, #S_SNAP]
+#endif
 #endif
     adr_of  x0, warm_mutex
     mov     x1, #0
@@ -502,6 +545,59 @@ Lparse:
     b.hs    Llong
     str     x25, [x28, #S_N]
 
+#ifdef SNAP_MARK
+    ldr     x8, [x28, #S_KEPT_N]
+    cmp     x8, x25
+    csel    x8, x8, x25, lo
+    adr_of  x9, newids
+    mov     x21, #0
+Llcp:
+    cmp     x21, x8
+    b.hs    Llcp_done
+    ldr     w10, [x9, x21, lsl #2]
+    ldr     w11, [x26, x21, lsl #2]
+    cmp     w10, w11
+    b.ne    Llcp_done
+    add     x21, x21, #1
+    b       Llcp
+Llcp_done:
+    ldr     x24, [x28, #S_CACHE_N]
+    cmp     x24, x21
+    csel    x24, x24, xzr, ls
+    sub     x8, x25, #1
+    cmp     x21, x8
+    csel    x8, x21, x8, lo
+    ldr     x9, [x28, #S_SNAPS]
+    adr_of  x10, snap_pos
+Lsnap_pop:
+    cbz     x9, Lsnap_kept
+    sub     x11, x9, #1
+    ldr     x12, [x10, x11, lsl #3]
+    cmp     x12, x8
+    b.ls    Lsnap_kept
+    mov     x9, x11
+    b       Lsnap_pop
+Lsnap_kept:
+    str     x9, [x28, #S_SNAPS]
+    cbz     x9, Lsnap_live
+    cmp     x12, x24
+    b.ls    Lsnap_live
+    mov     x24, x12
+    adr_of  x10, snap_ptr
+    sub     x9, x9, #1
+    ldr     x19, [x10, x9, lsl #3]
+    ldr     x0, [x27, #CTX_K_SLIDE]
+    mov     x1, x19
+    mov32   x2, SLIDE_REGION
+    bl      _memcpy
+    ldr     x0, [x27, #CTX_V_SLIDE]
+    mov32   x2, SLIDE_REGION
+    add     x1, x19, x2
+    bl      _memcpy
+Lsnap_live:
+    str     x24, [x28, #S_CACHE_N]
+    mov     x22, x24
+#else
     mov     x24, #0
     mov     x22, #0
     ldr     x21, [x28, #S_KEPT_N]
@@ -539,6 +635,7 @@ Lcase2:
 #endif
     mov     x22, x21
     mov     x24, x21
+#endif
 Lstart:
     sub     x8, x25, #1
     cmp     x24, x8
@@ -549,6 +646,35 @@ Lstart:
     lsl     x2, x25, #2
     bl      _memcpy
     str     x25, [x28, #S_KEPT_N]
+#ifdef SNAP_MARK
+    ldr     x9, [x28, #S_SNAP_CAP]
+    subs    x9, x9, #1
+    csinc   x9, x9, xzr, ne
+    mov     x10, x25
+    sub     x8, x25, #1
+Ltail:
+    cmp     x8, x24
+    b.ls    Ltail_done
+    sub     x11, x8, #1
+    ldr     w12, [x26, x11, lsl #2]
+    cmp     w12, #SNAP_MARK
+    b.ne    Ltail_next
+    mov     x10, x8
+    subs    x9, x9, #1
+    b.eq    Ltail_done
+Ltail_next:
+    sub     x8, x8, #1
+    b       Ltail
+Ltail_done:
+    mov     x11, #0
+    cmp     x10, x25
+    b.ne    Ltail_set
+    subs    x11, x25, #SNAP_TAIL
+    csel    x11, x11, xzr, hi
+    mov     x10, x11
+Ltail_set:
+    stp     x10, x11, [x28, #S_SNAP_FROM]
+#endif
     stp     x25, x22, [sp]
     ofmt    fmt_p
     bl      oflush
@@ -558,7 +684,30 @@ Lprefill:
     adr_of  x8, _g_cancel
     ldr     w8, [x8]
     cbnz    w8, Lcancel_pre
+#ifdef SNAP_MARK
+    ldp     x9, x11, [x28, #S_SNAP_FROM]
+    ldr     x10, [x28, #S_SNAPS]
+    add     x8, x24, #1
+    cbz     x10, Lmark
+    cmp     x8, x9
+    csel    x8, x8, x9, hi
+Lmark:
+    cmp     x8, x25
+    b.hs    Lmark_done
+    cmp     x8, x11
+    b.eq    Lmark_done
+    sub     x9, x8, #1
+    ldr     w10, [x26, x9, lsl #2]
+    cmp     w10, #SNAP_MARK
+    b.eq    Lmark_done
+    add     x8, x8, #1
+    b       Lmark
+Lmark_done:
+    str     x8, [x28, #S_SNAP_AT]
+    sub     x0, x8, x24
+#else
     sub     x0, x25, x24
+#endif
     bl      _model_block_len
     mov     x1, x0
     add     x0, x26, x24, lsl #2
@@ -569,6 +718,50 @@ Lprefill:
     bl      _model_forward_block
     cbnz    w0, Lcancel_pre
     str     x24, [x28, #S_CACHE_N]
+#ifdef SNAP_MARK
+    ldr     x8, [x28, #S_SNAP_AT]
+    cmp     x24, x8
+    ccmp    x24, x25, #2, eq
+    b.hs    Lsnap_done
+    ldr     x9, [x28, #S_SNAPS]
+    ldr     x10, [x28, #S_SNAP_CAP]
+    adr_of  x11, snap_pos
+    adr_of  x12, snap_ptr
+    cmp     x9, x10
+    b.lo    Lsnap_put
+    cmp     x10, #1
+    cset    x13, hi
+    ldr     x14, [x12, x13, lsl #3]
+Lsnap_shift:
+    add     x15, x13, #1
+    cmp     x15, x9
+    b.hs    Lsnap_shifted
+    ldr     x16, [x11, x15, lsl #3]
+    str     x16, [x11, x13, lsl #3]
+    ldr     x16, [x12, x15, lsl #3]
+    str     x16, [x12, x13, lsl #3]
+    mov     x13, x15
+    b       Lsnap_shift
+Lsnap_shifted:
+    sub     x9, x9, #1
+    str     x14, [x12, x9, lsl #3]
+Lsnap_put:
+    str     x24, [x11, x9, lsl #3]
+    ldr     x19, [x12, x9, lsl #3]
+    add     x9, x9, #1
+    str     x9, [x28, #S_SNAPS]
+    mov     x0, x19
+    ldr     x1, [x27, #CTX_K_SLIDE]
+    mov32   x2, SLIDE_REGION
+    bl      _memcpy
+    mov32   x2, SLIDE_REGION
+    add     x0, x19, x2
+    ldr     x1, [x27, #CTX_V_SLIDE]
+    bl      _memcpy
+Lsnap_done:
+    cmp     x24, x25
+    b.lo    Lprefill
+#else
     cmp     x24, x25
     b.lo    Lprefill
 #if SLIDE_REGION
@@ -583,6 +776,7 @@ Lprefill:
     bl      _memcpy
 #endif
     str     x25, [x28, #S_KEPT_PROMPT]
+#endif
     bl      now_ns
     str     x0, [x28, #S_T1]
 
@@ -849,12 +1043,19 @@ Lstop0:
 Lcancel_pre:
     bl      now_ns
     str     x0, [x28, #S_T1]
+#ifdef SNAP_MARK
+    ldr     x8, [x28, #S_CACHE_N]
+    str     x8, [x28, #S_KEPT_N]
+#else
     str     xzr, [x28, #S_KEPT_N]
+#endif
     str     xzr, [x28, #S_CACHE_N]
+#ifndef SNAP_MARK
     ldr     x8, [x28, #S_KEPT_PROMPT]
     cmp     x22, x8
     csel    x8, x8, xzr, hs
     str     x8, [x28, #S_KEPT_PROMPT]
+#endif
 Lcancel:
     mov     x8, #-1
     str     x8, [x28, #S_STOP]

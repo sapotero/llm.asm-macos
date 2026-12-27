@@ -1,3 +1,5 @@
 nanbeige/tests/fixtures/tok/*.txt -text
 glimmer/tests/fixtures/tok/*.txt -text
 glimmer/tests/fixtures/render/*.txt -text
+dory2/tests/fixtures/tok/*.txt -text
+dory2/tests/fixtures/render/*.txt -text

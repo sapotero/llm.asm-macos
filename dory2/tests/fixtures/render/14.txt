@@ -1,0 +1,16 @@
+<|im_start|>system
+<|im_end|>
+<tool_response>
+orphan
+</tool_response>
+<|im_end|>
+<|im_start|>user
+A<|im_end|>
+<|im_start|>system
+Mid-conversation system.<|im_end|>
+<|im_start|>assistant
+<think></think>B<|im_end|>
+<|im_start|>system
+Tail system.<|im_end|>
+<|im_start|>assistant
+<think>

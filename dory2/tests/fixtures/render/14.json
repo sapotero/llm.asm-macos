@@ -1,0 +1,25 @@
+{
+ "messages": [
+  {
+   "role": "tool",
+   "tool_call_id": "c0",
+   "content": "orphan"
+  },
+  {
+   "role": "user",
+   "content": "A"
+  },
+  {
+   "role": "system",
+   "content": "Mid-conversation system."
+  },
+  {
+   "role": "assistant",
+   "content": "B"
+  },
+  {
+   "role": "system",
+   "content": "Tail system."
+  }
+ ]
+}

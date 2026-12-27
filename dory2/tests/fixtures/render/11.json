@@ -1,0 +1,43 @@
+{
+ "messages": [
+  {
+   "role": "user",
+   "content": "A"
+  },
+  {
+   "role": "assistant",
+   "content": "B",
+   "reasoning_content": "think B\n"
+  },
+  {
+   "role": "user",
+   "content": "C"
+  },
+  {
+   "role": "assistant",
+   "content": "D",
+   "reasoning_content": "think D\n",
+   "tool_calls": [
+    {
+     "id": "c1",
+     "type": "function",
+     "function": {
+      "name": "noop",
+      "arguments": "{}"
+     }
+    }
+   ]
+  },
+  {
+   "role": "tool",
+   "tool_call_id": "c1",
+   "content": "r"
+  },
+  {
+   "role": "user",
+   "content": "E"
+  }
+ ],
+ "truncate_history_thinking": false,
+ "medium_effort": true
+}

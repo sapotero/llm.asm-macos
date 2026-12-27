@@ -1,0 +1,30 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "asm": {
+      "package": "@opencode/ai/providers/openai-compatible",
+      "name": "Dory2 asm local",
+      "settings": {
+        "baseURL": "http://127.0.0.1:11606/v1",
+        "apiKey": "local"
+      },
+      "models": {
+        "dory2": {
+          "name": "Nemotron-Labs Dory2.0-4B (asm)",
+          "limit": {
+            "context": 262144,
+            "output": 8192
+          },
+          "body": {
+            "max_completion_tokens": 8192
+          },
+          "capabilities": {
+            "tools": true,
+            "input": ["text"],
+            "output": ["text"]
+          }
+        }
+      }
+    }
+  }
+}
