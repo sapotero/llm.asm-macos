@@ -8,7 +8,22 @@
 #define TE_SLOT 8
 #define TE_TYPE 16
 #define TE_COUNT 24
-#define TE_SIZE 32
+#define TE_HF 32
+#define TE_SIZE 40
+#define KEY_BUF_SIZE 256
+#define PREFIX_BUF_SIZE 32
+#define DTYPE_KEY_LEN 9
+#define OFFSETS_KEY_LEN 16
+#define DT_BF16 0x4642
+#define DT_U8 0x3855
+#define DT_F8 0x3846
+#define DT_F32 0x3346
+#define E4M3_ONE_BITS 0x3C000000
+#define E4M3_SUBNORMAL_BITS 0x3B000000
+#define FIND_KEY_LEN 48
+#define FIND_DTYPE 56
+#define FIND_END 64
+#define DECIMAL 10
 #define BLK_TAG 0x2e6b6c62
 #define BLK_TAG_LEN 4
 #define ALIGN_KEY_LEN 17
@@ -34,6 +49,10 @@
 .zerofill __DATA,__bss,path_buf,PATH_BUF_SIZE,4
 .zerofill __DATA,__bss,cond,MAX_LOOPS * COND_DIM * 4,4
 .zerofill __DATA,__bss,scratch,3 * COND_DIM * 4,4
+.zerofill __DATA,__bss,shard_path,PATH_BUF_SIZE,4
+.zerofill __DATA,__bss,key_buf,KEY_BUF_SIZE,4
+.zerofill __DATA,__bss,prefix_buf,PREFIX_BUF_SIZE,4
+.zerofill __DATA,__bss,lut8,256 * 4,4
 
     .section __TEXT,__cstring
 path_fmt:
@@ -44,7 +63,26 @@ error_fmt:
 error_file_fmt:
     .asciz  "error: cannot open or map %s, run scripts/download.sh\n"
 error_format_fmt:
-    .asciz  "error: %s is not the complete Dory2.0-4B BF16 GGUF this build reads\n"
+    .asciz  "error: %s is not a complete Dory2.0-4B weight set this build reads\n"
+error_tensor_fmt:
+    .asciz  "error: tensor %s%s has a dtype, size or alignment this build does not read\n"
+shard_fmt:
+    .ascii  "%s/"
+    .asciz  SHARD_FILE
+prefix_fmt:
+    .asciz  "model.layers.%ld."
+key_fmt:
+    .asciz  "\"%s%s%s\":{"
+dtype_key:
+    .asciz  "\"dtype\":\""
+offsets_key:
+    .asciz  "\"data_offsets\":["
+suffix_scale:
+    .asciz  "_scale"
+suffix_scale2:
+    .asciz  "_scale_2"
+empty_str:
+    .asciz  ""
 msg_args:
     .asciz  "context length or thread count out of range"
 msg_loops:
@@ -62,73 +100,77 @@ hundred:
     .float  100.0
 twenty:
     .float  20.0
+lut4:
+    .float  0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, -0.0, -0.5, -1.0, -1.5, -2.0, -3.0, -4.0, -6.0
 kv_sizes:
     .byte   1, 1, 2, 2, 4, 4, 4, 1, 0, 0, 8, 8, 8
 pattern:
     .ascii  LAYER_PATTERN
 
-.macro tensor name, slot, type, count
+.macro tensor name, hf, slot, type, count
     .section __TEXT,__cstring
-9:
+8:
     .asciz  "\name"
+9:
+    .asciz  "\hf"
     .section __DATA,__const
-    .quad   9b, \slot, \type, \count
+    .quad   8b, \slot, \type, \count, 9b
 .endm
 
-.macro linear name, slot, in, out
-    tensor  \name\().weight, \slot, GGUF_BF16, (\in)*(\out)
-    tensor  \name\().bias, (\slot)+8, GGUF_F32, \out
+.macro linear name, hf, slot, in, out
+    tensor  \name\().weight, \hf\().weight, \slot, GGUF_BF16, (\in)*(\out)
+    tensor  \name\().bias, \hf\().bias, (\slot)+8, GGUF_F32, \out
 .endm
 
 .macro shared
-    tensor  attn_norm.weight, LR_NORM, GGUF_F32, DIM
-    linear  loop_gamma, LR_GAMMA, COND_DIM, DIM
-    linear  loop_beta, LR_BETA, COND_DIM, DIM
-    linear  loop_gate, LR_GATE, COND_DIM, DIM
-    linear  loop_adapter_gate, LR_ADAPTER_GATE, COND_DIM, COND_DIM
-    tensor  loop_adapter_down.weight, LR_ADAPTER_DOWN, GGUF_BF16, DIM*COND_DIM
-    tensor  loop_adapter_up.weight, LR_ADAPTER_UP, GGUF_BF16, COND_DIM*DIM
+    tensor  attn_norm.weight, norm.weight, LR_NORM, GGUF_F32, DIM
+    linear  loop_gamma, loop_conditioning.gamma_head, LR_GAMMA, COND_DIM, DIM
+    linear  loop_beta, loop_conditioning.beta_head, LR_BETA, COND_DIM, DIM
+    linear  loop_gate, loop_conditioning.gate_head, LR_GATE, COND_DIM, DIM
+    linear  loop_adapter_gate, loop_conditioning.adapter_gate, LR_ADAPTER_GATE, COND_DIM, COND_DIM
+    tensor  loop_adapter_down.weight, loop_conditioning.down_proj.weight, LR_ADAPTER_DOWN, GGUF_BF16, DIM*COND_DIM
+    tensor  loop_adapter_up.weight, loop_conditioning.up_proj.weight, LR_ADAPTER_UP, GGUF_BF16, COND_DIM*DIM
     .quad   0
 .endm
 
     .section __DATA,__const
     .p2align 3
 global_table:
-    tensor  token_embd.weight, CTX_EMB, GGUF_BF16, VOCAB*DIM
-    tensor  output.weight, CTX_HEAD, GGUF_BF16, VOCAB*DIM
-    tensor  output_norm.weight, CTX_NORM, GGUF_F32, DIM
-    linear  loop_cond_up, CTX_COND_UP, 2*COND_DIM, COND_DIM
-    linear  loop_cond_down, CTX_COND_DOWN, COND_DIM, COND_DIM
-    linear  loop_entry_gamma, CTX_ENTRY_GAMMA, COND_DIM, DIM
-    linear  loop_entry_beta, CTX_ENTRY_BETA, COND_DIM, DIM
-    linear  loop_exit_gate, CTX_EXIT_GATE, COND_DIM, DIM
-    linear  loop_input_mix, CTX_INPUT_MIX, COND_DIM, DIM
-    linear  state_update, CTX_UPDATE, DIM, DIM
-    tensor  loop_entry_norm.weight, CTX_ENTRY_NORM, GGUF_F32, DIM
-    tensor  state_alpha.weight, CTX_ALPHA, GGUF_F32, DIM
+    tensor  token_embd.weight, model.embed_tokens.weight, CTX_EMB, GGUF_BF16, VOCAB*DIM
+    tensor  output.weight, lm_head.weight, CTX_HEAD, GGUF_BF16, VOCAB*DIM
+    tensor  output_norm.weight, model.norm_f.weight, CTX_NORM, GGUF_F32, DIM
+    linear  loop_cond_up, model.loop_conditioner.mlp.0, CTX_COND_UP, 2*COND_DIM, COND_DIM
+    linear  loop_cond_down, model.loop_conditioner.mlp.2, CTX_COND_DOWN, COND_DIM, COND_DIM
+    linear  loop_entry_gamma, model.loop_seam.entry_gamma, CTX_ENTRY_GAMMA, COND_DIM, DIM
+    linear  loop_entry_beta, model.loop_seam.entry_beta, CTX_ENTRY_BETA, COND_DIM, DIM
+    linear  loop_exit_gate, model.loop_seam.exit_gate, CTX_EXIT_GATE, COND_DIM, DIM
+    linear  loop_input_mix, model.loop_seam.input_mix, CTX_INPUT_MIX, COND_DIM, DIM
+    linear  state_update, model.state_update.proj, CTX_UPDATE, DIM, DIM
+    tensor  loop_entry_norm.weight, model.loop_seam.entry_norm.weight, CTX_ENTRY_NORM, GGUF_F32, DIM
+    tensor  state_alpha.weight, model.state_update.base_alpha_raw, CTX_ALPHA, GGUF_F32, DIM
     .quad   0
 mlp_table:
-    tensor  ffn_up.weight, LR_UP, GGUF_BF16, DIM*MLP_DIM
-    tensor  ffn_down.weight, LR_DOWN, GGUF_BF16, MLP_DIM*DIM
+    tensor  ffn_up.weight, mixer.up_proj.weight, LR_UP, GGUF_BF16, DIM*MLP_DIM
+    tensor  ffn_down.weight, mixer.down_proj.weight, LR_DOWN, GGUF_BF16, MLP_DIM*DIM
     shared
 attn_table:
-    tensor  attn_q.weight, LR_Q, GGUF_BF16, DIM*N_HEADS*HEAD_DIM
-    tensor  attn_k.weight, LR_K, GGUF_BF16, DIM*KV_DIM
-    tensor  attn_v.weight, LR_V, GGUF_BF16, DIM*KV_DIM
-    tensor  attn_output.weight, LR_O, GGUF_BF16, N_HEADS*HEAD_DIM*DIM
+    tensor  attn_q.weight, mixer.q_proj.weight, LR_Q, GGUF_BF16, DIM*N_HEADS*HEAD_DIM
+    tensor  attn_k.weight, mixer.k_proj.weight, LR_K, GGUF_BF16, DIM*KV_DIM
+    tensor  attn_v.weight, mixer.v_proj.weight, LR_V, GGUF_BF16, DIM*KV_DIM
+    tensor  attn_output.weight, mixer.o_proj.weight, LR_O, GGUF_BF16, N_HEADS*HEAD_DIM*DIM
     shared
 gdp_table:
-    tensor  attn_q.weight, LR_Q, GGUF_BF16, DIM*GDP_KEYS
-    tensor  attn_k.weight, LR_K, GGUF_BF16, DIM*GDP_STEPS*GDP_KEYS
-    tensor  attn_v.weight, LR_V, GGUF_BF16, DIM*GDP_STEPS*DIM
-    tensor  attn_gate.weight, LR_Z, GGUF_BF16, DIM*DIM
-    tensor  ssm_alpha.weight, LR_A, GGUF_BF16, DIM*GDP_HEADS
-    tensor  ssm_beta.weight, LR_B, GGUF_BF16, DIM*GDP_STEPS*GDP_HEADS
-    tensor  ssm_a, LR_DECAY, GGUF_F32, GDP_HEADS
-    tensor  ssm_dt.bias, LR_DT, GGUF_F32, GDP_HEADS
-    tensor  ssm_conv1d.weight, LR_CONV, GGUF_F32, CONV_TAPS*GDP_MIX
-    tensor  ssm_norm.weight, LR_GROUP_NORM, GGUF_F32, DIM
-    tensor  ssm_out.weight, LR_O, GGUF_BF16, DIM*DIM
+    tensor  attn_q.weight, mixer.q_proj.weight, LR_Q, GGUF_BF16, DIM*GDP_KEYS
+    tensor  attn_k.weight, mixer.k_proj.weight, LR_K, GGUF_BF16, DIM*GDP_STEPS*GDP_KEYS
+    tensor  attn_v.weight, mixer.v_proj.weight, LR_V, GGUF_BF16, DIM*GDP_STEPS*DIM
+    tensor  attn_gate.weight, mixer.z_proj.weight, LR_Z, GGUF_BF16, DIM*DIM
+    tensor  ssm_alpha.weight, mixer.a_proj.weight, LR_A, GGUF_BF16, DIM*GDP_HEADS
+    tensor  ssm_beta.weight, mixer.b_proj.weight, LR_B, GGUF_BF16, DIM*GDP_STEPS*GDP_HEADS
+    tensor  ssm_a, mixer.A_log, LR_DECAY, GGUF_F32, GDP_HEADS
+    tensor  ssm_dt.bias, mixer.dt_bias, LR_DT, GGUF_F32, GDP_HEADS
+    tensor  ssm_conv1d.weight, mixer.conv1d.weight, LR_CONV, GGUF_F32, CONV_TAPS*GDP_MIX
+    tensor  ssm_norm.weight, mixer.norm.weight, LR_GROUP_NORM, GGUF_F32, DIM
+    tensor  ssm_out.weight, mixer.out_proj.weight, LR_O, GGUF_BF16, DIM*DIM
     shared
 
 .macro mov32 reg, val
@@ -221,7 +263,7 @@ Lload_loops:
     load_address x0, path_buf
     mov     w1, #SYS_O_RDONLY
     bl      _open
-    tbnz    w0, #31, Lload_error_file
+    tbnz    w0, #31, Lload_shards
     mov     w25, w0
     mov     x1, #0
     mov     w2, #SYS_SEEK_END
@@ -239,7 +281,10 @@ Lload_loops:
     bl      _close
     cmn     x27, #1
     b.eq    Lload_error_file
-    stp     x27, x26, [ctx, #CTX_FILE]
+    str     x27, [ctx, #CTX_FILE]
+    str     x26, [ctx, #CTX_FILE_SIZE]
+    mov     x8, #1
+    str     x8, [ctx, #CTX_FILES]
 
     mov     x25, x27
     add     x26, x27, x26
@@ -382,6 +427,17 @@ Lload_infos_done:
     cmp     x24, x26
     b.hs    Lload_error_format
     b       Lload_pass
+
+Lload_shards:
+    mov     x0, x20
+    bl      Lshards
+    cmp     w0, #1
+    b.eq    Lload_return
+    b.hi    Lload_error_file
+    load_address x0, path_buf
+    mov     x1, x20
+    mov     x2, #PATH_BUF_SIZE
+    bl      _strlcpy
 
 Lload_verify:
     load_address x6, global_table
@@ -863,6 +919,8 @@ Llinear:
     mov     x20, x2
     mov     x21, x3
     ldr     x0, [x0]
+    tst     x0, #QW_TAG
+    b.ne    Llinear_quant
     bl      _dot_bf16_rows
 Llinear_bias:
     ldr     s0, [x20]
@@ -875,6 +933,428 @@ Llinear_bias:
     ldp     x19, x20, [sp, #16]
     ldp     x29, x30, [sp], #48
     ret
+Llinear_quant:
+    bl      Lqrows
+    b       Llinear_bias
+
+    .p2align 4
+Lqrows:
+    and     x5, x0, #QW_TAG
+    bic     x0, x0, #QW_TAG
+    ldp     x6, x7, [x0, #QW_W]
+    ldr     s4, [x0, #QW_SCALE2]
+    load_address x8, lut8
+    load_address x9, lut4
+Lqrows_row:
+    movi    d0, #0
+    mov     x10, #0
+Lqrows_block:
+    movi    d2, #0
+    ldrb    w11, [x7], #1
+    cmp     x5, #QW_FP8
+    b.ne    Lqrows_fp4
+    lsl     w11, w11, #23
+    fmov    s1, w11
+    mov     x12, #32
+Lqrows_byte:
+    ldrb    w13, [x6], #1
+    ldr     s3, [x8, x13, lsl #2]
+    ldr     s5, [x1, x10, lsl #2]
+    fmadd   s2, s3, s5, s2
+    add     x10, x10, #1
+    subs    x12, x12, #1
+    b.ne    Lqrows_byte
+    b       Lqrows_scaled
+Lqrows_fp4:
+    ldr     s1, [x8, x11, lsl #2]
+    fmul    s1, s1, s4
+    mov     x12, #8
+Lqrows_pair:
+    ldrb    w13, [x6], #1
+    and     w14, w13, #15
+    lsr     w13, w13, #4
+    ldr     s3, [x9, x14, lsl #2]
+    ldr     s5, [x1, x10, lsl #2]
+    fmadd   s2, s3, s5, s2
+    add     x10, x10, #1
+    ldr     s3, [x9, x13, lsl #2]
+    ldr     s5, [x1, x10, lsl #2]
+    fmadd   s2, s3, s5, s2
+    add     x10, x10, #1
+    subs    x12, x12, #1
+    b.ne    Lqrows_pair
+Lqrows_scaled:
+    fmadd   s0, s2, s1, s0
+    cmp     x10, x4
+    b.lo    Lqrows_block
+    str     s0, [x2], #4
+    subs    x3, x3, #1
+    b.ne    Lqrows_row
+    ret
+
+    .p2align 4
+Lshards:
+    stp     x29, x30, [sp, #-96]!
+    mov     x29, sp
+    stp     x20, x21, [sp, #16]
+    stp     x22, x23, [sp, #32]
+    stp     x24, x25, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    sub     sp, sp, #16
+    mov     x20, x0
+    mov     x21, #0
+Lshards_map:
+    load_address x0, shard_path
+    mov     x1, #PATH_BUF_SIZE
+    load_address x2, shard_fmt
+    add     x8, x21, #1
+    stp     x20, x8, [sp]
+    bl      _snprintf
+    load_address x0, shard_path
+    mov     w1, #SYS_O_RDONLY
+    bl      _open
+    tbnz    w0, #31, Lshards_no_file
+    mov     w22, w0
+    mov     x1, #0
+    mov     w2, #SYS_SEEK_END
+    bl      _lseek
+    mov     x23, x0
+    mov     x0, #0
+    mov     x1, x23
+    mov     w2, #SYS_PROT_READ
+    mov     w3, #SYS_MAP_SHARED
+    mov     w4, w22
+    mov     x5, #0
+    bl      _mmap
+    mov     x24, x0
+    mov     w0, w22
+    bl      _close
+    cmn     x24, #1
+    b.eq    Lshards_file
+    cmp     x23, #8
+    b.lo    Lshards_format
+    ldr     x8, [x24]
+    sub     x9, x23, #8
+    cmp     x8, x9
+    b.hi    Lshards_format
+    add     x8, ctx, x21, lsl #3
+    str     x24, [x8, #CTX_FILE]
+    str     x23, [x8, #CTX_FILE_SIZE]
+    add     x21, x21, #1
+    cmp     x21, #N_SHARDS
+    b.lo    Lshards_map
+
+    mov     x0, #0
+    mov32   x1, SIDE_BYTES
+    mov     w2, #SYS_PROT_READ_WRITE
+    mov     w3, #SYS_MAP_ANON_PRIVATE
+    mov     w4, #-1
+    mov     x5, #0
+    bl      _mmap
+    cmn     x0, #1
+    b.eq    Lshards_memory
+    mov32   x8, SIDE_BYTES
+    str     x0, [ctx, #(CTX_FILE + N_SHARDS * 8)]
+    str     x8, [ctx, #(CTX_FILE_SIZE + N_SHARDS * 8)]
+    mov     x9, #MAX_FILES
+    str     x9, [ctx, #CTX_FILES]
+    mov     x27, x0
+    add     x28, x0, x8
+
+    load_address x8, lut8
+    mov     w9, #0
+Lshards_lut:
+    and     w10, w9, #0x7f
+    lsl     w10, w10, #20
+    mov32   w11, E4M3_ONE_BITS
+    add     w10, w10, w11
+    tst     w9, #0x78
+    b.ne    Lshards_lut_sign
+    and     w10, w9, #7
+    scvtf   s0, w10
+    mov32   w11, E4M3_SUBNORMAL_BITS
+    fmov    s1, w11
+    fmul    s0, s0, s1
+    fmov    w10, s0
+Lshards_lut_sign:
+    and     w11, w9, #0x80
+    orr     w10, w10, w11, lsl #24
+    str     w10, [x8, x9, lsl #2]
+    add     w9, w9, #1
+    cmp     w9, #256
+    b.lo    Lshards_lut
+
+    load_address x0, global_table
+    mov     x1, ctx
+    load_address x2, empty_str
+    bl      Ltable
+    cbnz    w0, Lshards_ret
+    mov     x21, #0
+Lshards_layer:
+    load_address x0, prefix_buf
+    mov     x1, #PREFIX_BUF_SIZE
+    load_address x2, prefix_fmt
+    str     x21, [sp]
+    bl      _snprintf
+    mov     x2, x21
+    bl      Lkind_table
+    mov     w22, w0
+    mov     x0, x6
+    mov     x23, #LR_SIZE
+    madd    x23, x21, x23, ctx
+    add     x23, x23, #CTX_LAYERS
+    mov     x1, x23
+    load_address x2, prefix_buf
+    bl      Ltable
+    cbnz    w0, Lshards_ret
+    cmp     w22, #CH_M
+    b.ne    Lshards_layer_next
+    ldr     x24, [x23, #LR_DECAY]
+    cbz     x24, Lshards_layer_next
+    mov     x25, #GDP_HEADS
+Lshards_decay:
+    ldr     s0, [x24]
+    bl      _expf
+    fneg    s0, s0
+    str     s0, [x24], #4
+    subs    x25, x25, #1
+    b.ne    Lshards_decay
+Lshards_layer_next:
+    add     x21, x21, #1
+    cmp     x21, #N_LAYERS
+    b.lo    Lshards_layer
+    ldr     x8, [ctx, #CTX_EMB]
+    tst     x8, #QW_TAG
+    b.ne    Lshards_format
+    mov     w0, #0
+Lshards_ret:
+    add     sp, sp, #16
+    ldp     x27, x28, [sp, #64]
+    ldp     x24, x25, [sp, #48]
+    ldp     x22, x23, [sp, #32]
+    ldp     x20, x21, [sp, #16]
+    ldp     x29, x30, [sp], #96
+    ret
+Lshards_no_file:
+    mov     w0, #2
+    cbz     x21, Lshards_ret
+Lshards_file:
+    load_address x1, error_file_fmt
+    b       Lshards_print
+Lshards_format:
+    load_address x1, error_format_fmt
+Lshards_print:
+    load_address x8, shard_path
+    b       Lshards_error
+Lshards_memory:
+    load_address x1, error_fmt
+    load_address x8, msg_memory
+Lshards_error:
+    str     x8, [sp]
+    mov     w0, #FD_STDERR
+    bl      _dprintf
+    mov     w0, #1
+    b       Lshards_ret
+
+.macro dtype_is code, else
+    mov     w8, #\code
+    cmp     w2, w8
+    b.ne    \else
+.endm
+
+    .p2align 4
+Ltable:
+    stp     x29, x30, [sp, #-80]!
+    mov     x29, sp
+    stp     x20, x21, [sp, #16]
+    stp     x22, x23, [sp, #32]
+    stp     x24, x25, [sp, #48]
+    str     x26, [sp, #64]
+    sub     sp, sp, #16
+    mov     x20, x0
+    mov     x21, x1
+    mov     x22, x2
+Ltable_entry:
+    ldr     x8, [x20, #TE_NAME]
+    cbz     x8, Ltable_ok
+    load_address x3, empty_str
+    bl      Lfind
+    cbz     x0, Ltable_next
+    ldp     x9, x10, [x20, #TE_SLOT]
+    ldr     x11, [x20, #TE_COUNT]
+    tst     x0, #QW_TAG
+    b.ne    Ltable_bad
+    cmp     x10, #GGUF_BF16
+    b.eq    Ltable_matrix
+    dtype_is DT_BF16, Ltable_bad
+    cmp     x1, x11, lsl #1
+    b.ne    Ltable_bad
+    add     x12, x27, x11, lsl #2
+    cmp     x12, x28
+    b.hi    Ltable_bad
+    str     x27, [x21, x9]
+Ltable_expand:
+    ldrh    w13, [x0], #2
+    lsl     w13, w13, #16
+    str     w13, [x27], #4
+    subs    x11, x11, #1
+    b.ne    Ltable_expand
+    b       Ltable_next
+Ltable_matrix:
+    dtype_is DT_BF16, Ltable_quant
+    cmp     x1, x11, lsl #1
+    b.ne    Ltable_bad
+    str     x0, [x21, x9]
+    b       Ltable_next
+Ltable_quant:
+    mov     x23, x0
+    mov     x24, #QW_FP8
+    lsr     x25, x11, #5
+    mov     w26, #DT_U8
+    mov     w8, #DT_F8
+    cmp     w2, w8
+    b.eq    Ltable_weights
+    dtype_is DT_U8, Ltable_bad
+    mov     x24, #QW_FP4
+    lsr     x25, x11, #4
+    mov     w26, #DT_F8
+    lsr     x11, x11, #1
+Ltable_weights:
+    cmp     x1, x11
+    b.ne    Ltable_bad
+    add     x12, x27, #QW_SIZE
+    cmp     x12, x28
+    b.hi    Ltable_bad
+    load_address x3, suffix_scale
+    bl      Lfind
+    cbz     x0, Ltable_bad
+    cmp     w2, w26
+    b.ne    Ltable_bad
+    cmp     x1, x25
+    b.ne    Ltable_bad
+    stp     x23, x0, [x27, #QW_W]
+    cmp     x24, #QW_FP4
+    b.ne    Ltable_store
+    load_address x3, suffix_scale2
+    bl      Lfind
+    cbz     x0, Ltable_bad
+    dtype_is DT_F32, Ltable_bad
+    cmp     x1, #4
+    b.ne    Ltable_bad
+    ldr     w8, [x0]
+    str     w8, [x27, #QW_SCALE2]
+Ltable_store:
+    ldr     x9, [x20, #TE_SLOT]
+    orr     x8, x27, x24
+    str     x8, [x21, x9]
+    add     x27, x27, #QW_SIZE
+Ltable_next:
+    add     x20, x20, #TE_SIZE
+    b       Ltable_entry
+Ltable_ok:
+    mov     w0, #0
+Ltable_ret:
+    add     sp, sp, #16
+    ldr     x26, [sp, #64]
+    ldp     x24, x25, [sp, #48]
+    ldp     x22, x23, [sp, #32]
+    ldp     x20, x21, [sp, #16]
+    ldp     x29, x30, [sp], #80
+    ret
+Ltable_bad:
+    ldr     x8, [x20, #TE_HF]
+    stp     x22, x8, [sp]
+    mov     w0, #FD_STDERR
+    load_address x1, error_tensor_fmt
+    bl      _dprintf
+    mov     w0, #1
+    b       Ltable_ret
+
+    .p2align 4
+Lfind:
+    stp     x29, x30, [sp, #-80]!
+    mov     x29, sp
+    stp     x23, x24, [sp, #16]
+    stp     x25, x26, [sp, #32]
+    sub     sp, sp, #32
+    ldr     x8, [x20, #TE_HF]
+    stp     x22, x8, [sp]
+    str     x3, [sp, #16]
+    load_address x0, key_buf
+    mov     x1, #KEY_BUF_SIZE
+    load_address x2, key_fmt
+    bl      _snprintf
+    sxtw    x0, w0
+    str     x0, [x29, #FIND_KEY_LEN]
+    mov     x23, #0
+Lfind_shard:
+    add     x8, ctx, x23, lsl #3
+    ldr     x24, [x8, #CTX_FILE]
+    ldr     x25, [x24], #8
+    mov     x0, x24
+    mov     x1, x25
+    load_address x2, key_buf
+    ldr     x3, [x29, #FIND_KEY_LEN]
+    bl      _memmem
+    cbnz    x0, Lfind_hit
+    add     x23, x23, #1
+    cmp     x23, #N_SHARDS
+    b.lo    Lfind_shard
+    mov     x0, #0
+    b       Lfind_ret
+Lfind_hit:
+    mov     x26, x0
+    add     x8, x24, x25
+    sub     x1, x8, x26
+    load_address x2, dtype_key
+    mov     x3, #DTYPE_KEY_LEN
+    bl      _memmem
+    cbz     x0, Lfind_bad
+    ldrh    w8, [x0, #DTYPE_KEY_LEN]
+    str     x8, [x29, #FIND_DTYPE]
+    mov     x0, x26
+    add     x8, x24, x25
+    sub     x1, x8, x26
+    load_address x2, offsets_key
+    mov     x3, #OFFSETS_KEY_LEN
+    bl      _memmem
+    cbz     x0, Lfind_bad
+    add     x0, x0, #OFFSETS_KEY_LEN
+    add     x1, x29, #FIND_END
+    mov     w2, #DECIMAL
+    bl      _strtoull
+    mov     x26, x0
+    ldr     x8, [x29, #FIND_END]
+    ldrb    w9, [x8]
+    cmp     w9, #','
+    b.ne    Lfind_bad
+    add     x0, x8, #1
+    add     x1, x29, #FIND_END
+    mov     w2, #DECIMAL
+    bl      _strtoull
+    cmp     x0, x26
+    b.lo    Lfind_bad
+    add     x8, ctx, x23, lsl #3
+    ldr     x9, [x8, #CTX_FILE_SIZE]
+    sub     x9, x9, #8
+    sub     x9, x9, x25
+    cmp     x0, x9
+    b.hi    Lfind_bad
+    sub     x1, x0, x26
+    add     x0, x24, x25
+    add     x0, x0, x26
+    ldr     x2, [x29, #FIND_DTYPE]
+Lfind_ret:
+    add     sp, sp, #32
+    ldp     x25, x26, [sp, #32]
+    ldp     x23, x24, [sp, #16]
+    ldp     x29, x30, [sp], #80
+    ret
+Lfind_bad:
+    mov     x0, #1
+    mov     x1, #0
+    mov     x2, #0
+    b       Lfind_ret
 
     .p2align 4
 Lone_plus:
@@ -936,16 +1416,24 @@ _load_gpu_init:
     load_address x20, _g_ctx
     add     x0, x20, #CTX_FILE
     add     x1, x20, #CTX_FILE_SIZE
-    mov     x2, #1
+    ldr     x2, [x20, #CTX_FILES]
     ldp     x3, x10, [x20, #CTX_ARENA]
     add     x4, x3, x10
     bl      _gpu_init
     cbnz    w0, Lgpu_ret
-    ldp     x1, x2, [x20, #CTX_FILE]
+    mov     x19, #0
+Lgpu_touch:
+    add     x8, x20, x19, lsl #3
+    ldr     x1, [x8, #CTX_FILE]
+    ldr     x2, [x8, #CTX_FILE_SIZE]
     lsr     x2, x2, #TOUCH_SHIFT
     load_address x0, touch_job
     mov     x3, #TOUCH_CHUNK
     bl      _pool_run
+    add     x19, x19, #1
+    ldr     x8, [x20, #CTX_FILES]
+    cmp     x19, x8
+    b.lo    Lgpu_touch
     mov     w0, #0
 Lgpu_ret:
     ldp     x19, x20, [sp, #16]

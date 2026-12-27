@@ -12,14 +12,32 @@ enum {
 };
 #define EPS 1e-5f
 
-typedef struct { const uint16_t *w; const float *b; } lin;
+enum { BF16, FP8, FP4 };
+typedef struct { const uint16_t *w; const float *b; const uint8_t *q, *s; float s2; int f; } lin;
 typedef struct {
     const float *norm, *A, *dt, *conv, *gnorm;
     lin gamma, beta, gate, ag, ad, au, up, down, q, k, v, o, z, a, b;
 } layer;
 typedef struct { float *kc, *vc, *conv, *S; } vstate;
 
-static uint64_t n_used;
+static const char *names[][2] = {
+    {"token_embd", "model.embed_tokens"}, {"output_norm", "model.norm_f"}, {"output", "lm_head"},
+    {"loop_cond_up", "model.loop_conditioner.mlp.0"}, {"loop_cond_down", "model.loop_conditioner.mlp.2"},
+    {"loop_entry_gamma", "model.loop_seam.entry_gamma"}, {"loop_entry_beta", "model.loop_seam.entry_beta"},
+    {"loop_exit_gate", "model.loop_seam.exit_gate"}, {"loop_input_mix", "model.loop_seam.input_mix"},
+    {"loop_entry_norm", "model.loop_seam.entry_norm"}, {"state_update", "model.state_update.proj"},
+    {"state_alpha.weight", "model.state_update.base_alpha_raw"}, {"attn_norm", "norm"},
+    {"loop_gamma", "loop_conditioning.gamma_head"}, {"loop_beta", "loop_conditioning.beta_head"},
+    {"loop_gate", "loop_conditioning.gate_head"}, {"loop_adapter_gate", "loop_conditioning.adapter_gate"},
+    {"loop_adapter_down", "loop_conditioning.down_proj"}, {"loop_adapter_up", "loop_conditioning.up_proj"},
+    {"ffn_up", "mixer.up_proj"}, {"ffn_down", "mixer.down_proj"}, {"attn_q", "mixer.q_proj"}, {"attn_k", "mixer.k_proj"},
+    {"attn_v", "mixer.v_proj"}, {"attn_output", "mixer.o_proj"}, {"attn_gate", "mixer.z_proj"}, {"ssm_alpha", "mixer.a_proj"},
+    {"ssm_beta", "mixer.b_proj"}, {"ssm_a", "mixer.A_log"}, {"ssm_dt.bias", "mixer.dt_bias"}, {"ssm_conv1d", "mixer.conv1d"},
+    {"ssm_norm", "mixer.norm"}, {"ssm_out", "mixer.out_proj"}};
+static const uint8_t *shard[2];
+static uint64_t shard_size[2], n_used;
+static float e4m3[256];
+static const float e2m1[16] = {0, 0.5f, 1, 1.5f, 2, 3, 4, 6, -0.0f, -0.5f, -1, -1.5f, -2, -3, -4, -6};
 static char pattern[NL + 1];
 static layer layers[NL];
 static vstate vs[N_IN + MAXK * N_REC + N_OUT];
@@ -28,8 +46,43 @@ static const float *norm_f, *entry_norm;
 static float alpha[H], cond[MAXK][NC], *scores;
 static int K = 2;
 
+static const uint8_t *st_tensor(int p, const char *name, const char *suffix, char dtype, uint64_t bytes) {
+    char key[128], prefix[32] = "";
+    const char *hf = NULL;
+    size_t n = 0;
+    for (size_t i = 0; !hf && i < sizeof names / sizeof *names; i++)
+        if (!strncmp(name, names[i][0], n = strlen(names[i][0]))) hf = names[i][1];
+    if (!hf) die("tensor %s has no safetensors name", name);
+    if (p >= 0) snprintf(prefix, sizeof prefix, "model.layers.%d.", p);
+    int kn = snprintf(key, sizeof key, "\"%s%s%s%s\":{", prefix, hf, name + n, suffix);
+    for (int i = 0; i < 2; i++) {
+        uint64_t hn;
+        unsigned long long a, b;
+        memcpy(&hn, shard[i], 8);
+        const char *h = (const char *)shard[i] + 8, *e = memmem(h, hn, key, (size_t)kn);
+        if (!e) continue;
+        const char *d = memmem(e, (size_t)(h + hn - e), "\"dtype\":\"", 9), *o = memmem(e, (size_t)(h + hn - e), "\"data_offsets\":[", 16);
+        if (!d || !o || sscanf(o + 16, "%llu,%llu", &a, &b) != 2 || b < a || b > shard_size[i] - 8 - hn) die("tensor %s has a bad header", key);
+        char got = d[9] == 'F' ? d[10] : d[9];
+        if (got != dtype) return NULL;
+        n_used++;
+        if (b - a != bytes >> (got == 'U' && !*suffix)) die("tensor %s has %llu bytes, expected %llu", key, b - a, (unsigned long long)bytes);
+        return shard[i] + 8 + hn + a;
+    }
+    die("tensor %s is missing", key);
+    return NULL;
+}
+
 static const void *get(uint32_t type, uint64_t cols, uint64_t rows, int p, const char *name) {
     char full[64];
+    uint64_t n = cols * (rows ? rows : 1);
+    if (shard[0]) {
+        const uint16_t *h = (const uint16_t *)st_tensor(p, name, "", 'B', n * 2);
+        float *v = malloc(n * sizeof *v);
+        if (!h || !v) die("tensor %s is not BF16", name);
+        for (uint64_t i = 0; i < n; i++) v[i] = !strcmp(name, "ssm_a") ? -expf(bf16(h[i])) : bf16(h[i]);
+        return v;
+    }
     if (p < 0) snprintf(full, sizeof full, "%s", name);
     else snprintf(full, sizeof full, "blk.%d.%s", p, name);
     const uint8_t *d = tensor(full, type, cols, rows);
@@ -42,7 +95,20 @@ static const void *get(uint32_t type, uint64_t cols, uint64_t rows, int p, const
 static lin mat(uint64_t in, uint64_t out, int p, const char *name) {
     char w[48];
     snprintf(w, sizeof w, "%s.weight", name);
-    return (lin){get(GGUF_BF16, in, out, p, w), NULL};
+    if (!shard[0]) return (lin){.w = get(GGUF_BF16, in, out, p, w)};
+    lin l = {.w = (const uint16_t *)st_tensor(p, w, "", 'B', in * out * 2)};
+    if (l.w) return l;
+    if ((l.q = st_tensor(p, w, "", '8', in * out))) {
+        l.f = FP8;
+        l.s = st_tensor(p, w, "_scale", 'U', in * out / 32);
+    } else {
+        l.f = FP4;
+        l.q = st_tensor(p, w, "", 'U', in * out);
+        l.s = st_tensor(p, w, "_scale", '8', in * out / 16);
+        memcpy(&l.s2, st_tensor(p, w, "_scale_2", '3', 4), 4);
+    }
+    if (!l.q || !l.s) die("tensor %s is not BF16, MXFP8 or NVFP4", w);
+    return l;
 }
 
 static lin linear(uint64_t in, uint64_t out, int p, const char *name) {
@@ -75,10 +141,22 @@ static float dot(const float *a, const float *b, int n) {
     return s;
 }
 
+static float dotq(lin l, size_t r, const float *x, size_t in) {
+    const uint8_t *q = l.q + r * in / (size_t)l.f, *sc = l.s + r * in / (size_t)(32 / l.f);
+    float32x4_t s = vdupq_n_f32(0);
+    for (size_t i = 0; i < in; i += 16) {
+        float w[16], k = l.f == FP8 ? ldexpf(1, sc[i / 32] - 127) : e4m3[sc[i / 16]] * l.s2;
+        for (size_t j = 0; j < 16; j++) w[j] = k * (l.f == FP8 ? e4m3[q[i + j]] : e2m1[q[(i + j) / 2] >> j % 2 * 4 & 15]);
+        for (size_t j = 0; j < 16; j += 4) s = vfmaq_f32(s, vld1q_f32(w + j), vld1q_f32(x + i + j));
+    }
+    return vaddvq_f32(s);
+}
+
 static void mv(float *y, lin l, const float *x, size_t in, size_t out) {
     size_t chunks = in * out >= 1 << 20 ? 64 : 1;
     dispatch_apply(chunks, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^(size_t c) {
-        for (size_t r = c * out / chunks; r < (c + 1) * out / chunks; r++) y[r] = dot16(l.w + r * in, x, (int)in) + (l.b ? l.b[r] : 0.0f);
+        for (size_t r = c * out / chunks; r < (c + 1) * out / chunks; r++)
+            y[r] = (l.f ? dotq(l, r, x, in) : dot16(l.w + r * in, x, (int)in)) + (l.b ? l.b[r] : 0.0f);
     });
 }
 
@@ -89,12 +167,27 @@ static void rms(float *y, const float *x, const float *w, int n) {
     for (int i = 0; i < n; i++) y[i] = x[i] * scale * w[i];
 }
 
-static void load(void) {
-    if (kv_u32("dory2.block_count") != NL || kv_u32("dory2.input_layer_count") != N_IN || kv_u32("dory2.recurrent_layer_count") != N_REC ||
-        kv_u32("dory2.output_layer_count") != N_OUT || kv_u32("dory2.embedding_length") != H || kv_u32("dory2.ssm.householder_count") != M)
-        die("GGUF metadata does not describe Dory2.0-4B");
-    str pat = kv_str("dory2.layer_pattern");
-    if (pat.n != NL) die("layer pattern has %llu layers, expected %d", (unsigned long long)pat.n, NL);
+static void load(const char *path) {
+    str pat = {"M-M-M*-M-M-M*-M-M-M*-M-M-M*-M-M-M*-M-M-M-M*-M-M-M-M-", NL};
+    size_t n = strlen(path);
+    if (n > 5 && !strcmp(path + n - 5, ".gguf")) {
+        gguf_open(path);
+        if (kv_u32("dory2.block_count") != NL || kv_u32("dory2.input_layer_count") != N_IN || kv_u32("dory2.recurrent_layer_count") != N_REC ||
+            kv_u32("dory2.output_layer_count") != N_OUT || kv_u32("dory2.embedding_length") != H || kv_u32("dory2.ssm.householder_count") != M)
+            die("GGUF metadata does not describe Dory2.0-4B");
+        pat = kv_str("dory2.layer_pattern");
+        if (pat.n != NL) die("layer pattern has %llu layers, expected %d", (unsigned long long)pat.n, NL);
+    } else {
+        for (int i = 0; i < 2; i++) {
+            char file[1024];
+            snprintf(file, sizeof file, "%s/model-0000%d-of-00002.safetensors", path, i + 1);
+            shard[i] = map(file, &shard_size[i]);
+        }
+        for (int b = 0; b < 256; b++) {
+            float v = b >> 3 & 15 ? ldexpf(8 + (b & 7), (b >> 3 & 15) - 10) : ldexpf(b & 7, -9);
+            e4m3[b] = b & 128 ? -v : v;
+        }
+    }
     memcpy(pattern, pat.p, NL);
     embd = mat(H, NVOC, -1, "token_embd");
     head = mat(H, NVOC, -1, "output");
@@ -144,7 +237,7 @@ static void load(void) {
             die("layer %d has unknown kind %c", p, pattern[p]);
         }
     }
-    if (n_used != n_ti) die("GGUF has %llu tensors, the model uses %llu", (unsigned long long)n_ti, (unsigned long long)n_used);
+    if (!shard[0] && n_used != n_ti) die("GGUF has %llu tensors, the model uses %llu", (unsigned long long)n_ti, (unsigned long long)n_used);
     fprintf(stderr, "%llu tensors verified, pattern %s\n", (unsigned long long)n_used, pattern);
 }
 
@@ -323,13 +416,12 @@ int main(int argc, char **argv) {
         else mode = ch;
     }
     if (argc - optind != 2 || K < 1 || K > MAXK || n_gen < 1 || mode == '?')
-        die("usage: ref [-k loops 1..4] [-n tokens] [-w | -c] model.gguf fixture\n"
+        die("usage: ref [-k loops 1..4] [-n tokens] [-w | -c] <model.gguf | NVFP4 model dir> fixture\n"
             "reads fixture.ids, prints the greedy ids; -w writes fixture.logits and fixture.greedy, -c compares with them");
     const char *prefix = argv[optind + 1];
     char path[1024];
     snprintf(path, sizeof path, "%s.logits", prefix);
-    gguf_open(argv[optind]);
-    load();
+    load(argv[optind]);
     conditions();
     long n = read_ids(prefix, "ids", &ids), ctx = n + n_gen;
     float *logits = malloc(NVOC * sizeof *logits), *ref = malloc(NVOC * sizeof *ref);

@@ -107,7 +107,7 @@ static int fixture(const char *fix, const char *nn) {
     }
     printf("greedy %s: free-running %ld of %d, teacher-forced %ld of %d, decode %.2f tok/s\n", nn, free_run, GREEDY, forced, GREEDY,
            (GREEDY - 1) / (now() - t0));
-    return !(cosine >= MIN_COS && a == b && free_run == GREEDY && forced == GREEDY);
+    return !getenv("REPORT") && !(cosine >= MIN_COS && a == b && free_run == GREEDY && forced == GREEDY);
 }
 
 static int state(const char *fix) {

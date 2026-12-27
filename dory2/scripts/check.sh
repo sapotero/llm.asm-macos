@@ -27,6 +27,10 @@ step forward make forwardtest
 grep -h -e '^logits' -e '^greedy' -e '^state' "$log/forward"
 step loop1 make looptest
 grep -h -e '^logits' -e '^greedy' "$log/loop1"
+if [ -f models/dory2.0-4b-nvfp4/model-00001-of-00002.safetensors ]; then
+  step nvfp4 make nvfp4test
+  grep -h -e '^logits' -e '^greedy' -e '^state' "$log/nvfp4"
+fi
 step stop stop
 step server node tests/server_test.mjs
 

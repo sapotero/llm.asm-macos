@@ -13,7 +13,7 @@ One reusable engine, seven models and one application built on two of them:
 - **[Nanbeige4.3-33B](#nanbeige43-33b)**: dense 33B transformer, 4-bit weights, everything on the GPU. Decodes 1.1x to 3.7x faster than mlx-lm.
 
 - **[Muse-Glimmer-1.5-30B](#muse-glimmer-15-30b)**: Meta's 30B coding model from the official 4-bit GGUF, on the GPU. Decodes 1.1x faster than llama.cpp and 1.2x faster than MLX.
-- **[Dory2.0-4B](#dory20-4b)**: NVIDIA's 4B looped model from the official BF16 GGUF, on the GPU. Decodes 1.05x to 1.07x faster than llama.cpp and processes prompts 1.16x to 1.21x faster.
+- **[Dory2.0-4B](#dory20-4b)**: NVIDIA's 4B looped model from the official BF16 GGUF, on the GPU. Decodes 1.05x to 1.07x faster than llama.cpp and processes prompts 1.16x to 1.21x faster; with NVIDIA's NVFP4 release it decodes at 50 tok/s.
 - **[Whisper large-v3-turbo](#whisper-large-v3-turbo)**: speech to text, 32-layer encoder and 4-layer decoder in fp16 on the GPU. Transcribes an utterance 1.6x faster than mlx-whisper at the same accuracy.
 - **[Hy-MT3-1.8B](#hy-mt3-18b)**: dense 1.8B translation model, 4-bit weights, on the GPU. Decodes sentences 1.1x faster than mlx-lm and is slower on a long paragraph and to the first token.
 - **[Live translation chat](#live-translation-chat)**: two people, one microphone, two languages. Whisper hears, Hy-MT3 translates, one command starts it.
@@ -110,6 +110,12 @@ NVIDIA's 4B looped model: a 24-layer block of Gated DeltaProduct, attention and 
 
 ```sh
 cd dory2 && scripts/download.sh && make serve
+```
+
+NVIDIA's NVFP4 release (3.50 GB, 4-bit and 8-bit matrices) decodes at 50.78 / 50.09 / 50.26 tok/s on the same prompts, prefill level with BF16:
+
+```sh
+cd dory2 && scripts/download.sh --nvfp4 && MODEL=models/dory2.0-4b-nvfp4 make serve
 ```
 
 Needs 16 GB of memory and Node 20 or later; serves on `http://127.0.0.1:11606/v1`. Details: [dory2/README.md](dory2/README.md).

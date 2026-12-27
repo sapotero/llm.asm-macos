@@ -48,6 +48,10 @@
 #define MODEL_NAME "Dory2"
 #define DEFAULT_MODEL "models/dory2.0-4b"
 #define WEIGHTS_FILE "NVIDIA-Nemotron-Labs-Dory2.0-4B-BF16.gguf"
+#define SHARD_FILE "model-%05ld-of-00002.safetensors"
+#define N_SHARDS 2
+#define MAX_FILES (N_SHARDS + 1)
+#define SIDE_BYTES (16 << 20)
 #define PROMPT_TEMPLATE "<|im_start|>system\n<|im_end|>\n<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n<think>\n"
 #define TEMPLATE_HELP "<|im_start|>user...<|im_start|>assistant"
 #define MODEL_FLAG "--loops"
@@ -81,31 +85,32 @@
 #define CTX_LOOPS 16
 #define CTX_VLAYERS 24
 #define CTX_FILE 32
-#define CTX_FILE_SIZE 40
-#define CTX_ARENA 48
-#define CTX_ARENA_SIZE 56
-#define CTX_LOGITS 64
-#define CTX_K_SLIDE 72
-#define CTX_V_SLIDE 80
-#define CTX_KV_STRIDE 88
-#define CTX_K_CACHE 96
-#define CTX_V_CACHE 104
-#define CTX_ZEROS 112
-#define CTX_IDENTITY 120
-#define CTX_CONSTS 128
-#define CTX_EMB 136
-#define CTX_HEAD 144
-#define CTX_NORM 152
-#define CTX_COND_UP 160
-#define CTX_COND_DOWN 176
-#define CTX_ENTRY_GAMMA 192
-#define CTX_ENTRY_BETA 208
-#define CTX_EXIT_GATE 224
-#define CTX_INPUT_MIX 240
-#define CTX_UPDATE 256
-#define CTX_ENTRY_NORM 272
-#define CTX_ALPHA 280
-#define CTX_SEAMS 288
+#define CTX_FILE_SIZE (CTX_FILE + MAX_FILES * 8)
+#define CTX_FILES (CTX_FILE_SIZE + MAX_FILES * 8)
+#define CTX_ARENA (CTX_FILES + 8)
+#define CTX_ARENA_SIZE (CTX_ARENA + 8)
+#define CTX_LOGITS (CTX_ARENA + 16)
+#define CTX_K_SLIDE (CTX_ARENA + 24)
+#define CTX_V_SLIDE (CTX_ARENA + 32)
+#define CTX_KV_STRIDE (CTX_ARENA + 40)
+#define CTX_K_CACHE (CTX_ARENA + 48)
+#define CTX_V_CACHE (CTX_ARENA + 56)
+#define CTX_ZEROS (CTX_ARENA + 64)
+#define CTX_IDENTITY (CTX_ARENA + 72)
+#define CTX_CONSTS (CTX_ARENA + 80)
+#define CTX_EMB (CTX_ARENA + 88)
+#define CTX_HEAD (CTX_ARENA + 96)
+#define CTX_NORM (CTX_ARENA + 104)
+#define CTX_COND_UP (CTX_ARENA + 112)
+#define CTX_COND_DOWN (CTX_ARENA + 128)
+#define CTX_ENTRY_GAMMA (CTX_ARENA + 144)
+#define CTX_ENTRY_BETA (CTX_ARENA + 160)
+#define CTX_EXIT_GATE (CTX_ARENA + 176)
+#define CTX_INPUT_MIX (CTX_ARENA + 192)
+#define CTX_UPDATE (CTX_ARENA + 208)
+#define CTX_ENTRY_NORM (CTX_ARENA + 224)
+#define CTX_ALPHA (CTX_ARENA + 232)
+#define CTX_SEAMS (CTX_ARENA + 240)
 #define CTX_LAYERS (CTX_SEAMS + MAX_LOOPS * SM_SIZE)
 #define CTX_VL (CTX_LAYERS + N_LAYERS * LR_SIZE)
 #define CTX_SIZE (CTX_VL + MAX_VLAYERS * VR_SIZE)
@@ -139,6 +144,13 @@
 #define LR_CONV 160
 #define LR_GROUP_NORM 168
 #define LR_SIZE 176
+
+#define QW_W 0
+#define QW_SCALE2 16
+#define QW_SIZE 32
+#define QW_TAG 3
+#define QW_FP8 1
+#define QW_FP4 2
 
 #define VR_LR 0
 #define VR_KIND 8

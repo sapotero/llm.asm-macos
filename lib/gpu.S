@@ -66,13 +66,17 @@
 #define G_SE 296
 #define G_CK 304
 #define G_AS3 312
-#define G_CB 320
-#define G_ENC 328
-#define G_POOL 336
-#define G_NBUF 344
-#define G_SEL 352
-#define G_RSET 552
-#define G_BUFS 560
+#define G_MB8 320
+#define G_MV8 328
+#define G_MB4 336
+#define G_MV4 344
+#define G_CB 352
+#define G_ENC 360
+#define G_POOL 368
+#define G_NBUF 376
+#define G_SEL 384
+#define G_RSET 584
+#define G_BUFS 592
 #define BUF_ENTRY 24
 #define MAX_BUFS 64
 #define G_SIZE (G_BUFS + BUF_ENTRY * MAX_BUFS)
@@ -80,7 +84,7 @@
 #define MV_MAX_BATCH 1
 #define MS_MAX_BATCH 16
 #define MQ_MAX_BATCH 8
-#define N_KERNELS 38
+#define N_KERNELS 42
 #define DISPATCH_CONCURRENT 1
 #define PROT_RW 3
 #define MAP_ANON_PRIVATE 0x1002
@@ -159,6 +163,10 @@ kernel_names:
     .asciz  "se"
     .asciz  "ck"
     .asciz  "as3"
+    .asciz  "mb8"
+    .asciz  "mv8"
+    .asciz  "mb4"
+    .asciz  "mv4"
 metal_src:
     .incbin "gpu.metal"
     .byte   0
@@ -974,6 +982,38 @@ _gpu_matvec_bf16:
     mov     x5, #24
     mov     x6, #G_MVB
     b       Lkern
+
+    .globl  _gpu_matmul_fp8
+    .p2align 2
+_gpu_matmul_fp8:
+    mov     x6, #G_MB8
+Lmatmul_q:
+    mov     x7, #128
+    mov     x4, #5
+    mov     x5, #28
+    b       Lkern2
+
+    .globl  _gpu_matmul_fp4
+    .p2align 2
+_gpu_matmul_fp4:
+    mov     x6, #G_MB4
+    b       Lmatmul_q
+
+    .globl  _gpu_matvec_fp8
+    .p2align 2
+_gpu_matvec_fp8:
+    mov     x6, #G_MV8
+Lmatvec_q:
+    mov     x3, #64
+    mov     x4, #5
+    mov     x5, #28
+    b       Lkern
+
+    .globl  _gpu_matvec_fp4
+    .p2align 2
+_gpu_matvec_fp4:
+    mov     x6, #G_MV4
+    b       Lmatvec_q
 
     .globl  _gpu_groupnorm
     .p2align 2

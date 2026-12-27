@@ -20,8 +20,8 @@
 #define GB_TOKENS 104
 #define GB_WANT 112
 #define GB_PAR 120
-#define GB_ARG 144
-#define GB_SIZE 208
+#define GB_ARG 152
+#define GB_SIZE 216
 
 #if HEAD_DIM * 2 != 1 << KV_SLOT_SHIFT || GB_BUFS * 8 != GB_ON || N_KV_HEADS != 8 || SPLIT_SUMS + N_HEADS * SPLIT_MAX * 8 > MLP_DIM * 4 * GPU_MAX_BLOCK
 #error "cache slot size or block buffer count do not match model.S"
@@ -153,28 +153,60 @@ Lmgi_ret:
 
     .p2align 4
 gb_mm:
+    mov     x11, x22
+gb_mm_cols:
     add     x9, x19, #GB_ARG
     ldr     x10, [x28, #CTX_ZEROS]
     cmp     x1, #0
-    csel    x1, x10, x1, eq
-    stp     x0, x1, [x9]
-    stp     x2, x3, [x9, #16]
+    csel    x10, x10, x1, eq
     add     x1, x19, #GB_PAR
     stp     w4, w5, [x1]
     stp     w6, w7, [x1, #8]
-    stp     w22, w8, [x1, #16]
+    stp     w11, w8, [x1, #16]
+    ands    x12, x0, #QW_TAG
+    b.ne    Lmm_quant
+    stp     x0, x10, [x9]
+    stp     x2, x3, [x9, #16]
     mov     x0, x9
-    cmp     x22, #1
+    cmp     x11, #1
     b.eq    Lmm_one
     add     x2, x4, #63
     lsr     x2, x2, #6
-    add     x3, x22, #31
+    add     x3, x11, #31
     lsr     x3, x3, #5
     b       _gpu_matmul_bf16
 Lmm_one:
     add     x2, x4, #7
     lsr     x2, x2, #3
     b       _gpu_matvec_bf16
+Lmm_quant:
+    bic     x0, x0, #QW_TAG
+    ldp     x13, x14, [x0, #QW_W]
+    ldr     w15, [x0, #QW_SCALE2]
+    str     w15, [x1, #24]
+    stp     x13, x14, [x9]
+    stp     x10, x2, [x9, #16]
+    str     x3, [x9, #32]
+    mov     x0, x9
+    cmp     x11, #1
+    b.eq    Lmm_quant_one
+    add     x2, x4, #63
+    lsr     x2, x2, #6
+    add     x3, x11, #31
+    lsr     x3, x3, #5
+    cmp     x12, #QW_FP8
+    b.ne    Lmm_fp4
+    b       _gpu_matmul_fp8
+Lmm_quant_one:
+    add     x2, x4, #7
+    lsr     x2, x2, #3
+    cmp     x12, #QW_FP8
+    b.ne    Lmm_fp4_one
+    b       _gpu_matvec_fp8
+Lmm_fp4:
+    b       _gpu_matmul_fp4
+Lmm_fp4_one:
+    b       _gpu_matvec_fp4
 
     .p2align 4
 gb_gn:
@@ -607,22 +639,17 @@ Lnext:
     gcall   gb_gn
     stage   PROF_NORM
     bl      _gpu_barrier
-    add     x0, x19, #GB_ARG
-    ldr     x8, [x28, #CTX_HEAD]
-    ldr     x9, [x28, #CTX_ZEROS]
-    stp     x8, x9, [x0]
-    ldr     x8, [x19, #GB_X]
-    ldr     x9, [x28, #CTX_LOGITS]
-    stp     x8, x9, [x0, #16]
-    add     x1, x19, #GB_PAR
-    mov32   w8, VOCAB
-    mov     w9, #DIM
-    stp     w8, w9, [x1]
-    stp     wzr, wzr, [x1, #8]
-    mov     w9, #1
-    stp     w9, wzr, [x1, #16]
-    mov     x2, #(VOCAB / 8)
-    gcall   _gpu_matvec_bf16
+    ldr     x0, [x28, #CTX_HEAD]
+    mov     x1, #0
+    ldr     x2, [x19, #GB_X]
+    ldr     x3, [x28, #CTX_LOGITS]
+    mov32   x4, VOCAB
+    mov     x5, #DIM
+    mov     x6, #0
+    mov     x7, #0
+    mov     x8, #0
+    mov     x11, #1
+    gcall   gb_mm_cols
     stage   PROF_HEAD
 Lcommit:
     bl      _gpu_commit
