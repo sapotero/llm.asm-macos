@@ -58,13 +58,21 @@
 #define G_GM 232
 #define G_TC 240
 #define G_MV256 248
-#define G_CB 256
-#define G_ENC 264
-#define G_POOL 272
-#define G_NBUF 280
-#define G_SEL 288
-#define G_RSET 488
-#define G_BUFS 496
+#define G_MB 256
+#define G_MVB 264
+#define G_GN 272
+#define G_CV 280
+#define G_GD 288
+#define G_SE 296
+#define G_CK 304
+#define G_AS3 312
+#define G_CB 320
+#define G_ENC 328
+#define G_POOL 336
+#define G_NBUF 344
+#define G_SEL 352
+#define G_RSET 552
+#define G_BUFS 560
 #define BUF_ENTRY 24
 #define MAX_BUFS 64
 #define G_SIZE (G_BUFS + BUF_ENTRY * MAX_BUFS)
@@ -72,7 +80,7 @@
 #define MV_MAX_BATCH 1
 #define MS_MAX_BATCH 16
 #define MQ_MAX_BATCH 8
-#define N_KERNELS 30
+#define N_KERNELS 38
 #define DISPATCH_CONCURRENT 1
 #define PROT_RW 3
 #define MAP_ANON_PRIVATE 0x1002
@@ -143,6 +151,14 @@ kernel_names:
     .asciz  "gm"
     .asciz  "tc"
     .asciz  "mv256"
+    .asciz  "mb"
+    .asciz  "mvb"
+    .asciz  "gn"
+    .asciz  "cv"
+    .asciz  "gd"
+    .asciz  "se"
+    .asciz  "ck"
+    .asciz  "as3"
 metal_src:
     .incbin "gpu.metal"
     .byte   0
@@ -676,6 +692,15 @@ _gpu_attn_split:
     mov     x6, #G_AS
     b       Lkern
 
+    .globl  _gpu_attn_split3
+    .p2align 2
+_gpu_attn_split3:
+    mov     x3, #32
+    mov     x4, #5
+    mov     x5, #16
+    mov     x6, #G_AS3
+    b       Lkern
+
     .globl  _gpu_attn_join
     .p2align 2
 _gpu_attn_join:
@@ -931,6 +956,68 @@ _gpu_matvec4_256:
     add     x21, sp, #MM_PARAMS
     mov     x22, #8
     b       Lenc
+
+    .globl  _gpu_matmul_bf16
+    .p2align 2
+_gpu_matmul_bf16:
+    mov     x7, #128
+    mov     x4, #4
+    mov     x5, #24
+    mov     x6, #G_MB
+    b       Lkern2
+
+    .globl  _gpu_matvec_bf16
+    .p2align 2
+_gpu_matvec_bf16:
+    mov     x3, #64
+    mov     x4, #4
+    mov     x5, #24
+    mov     x6, #G_MVB
+    b       Lkern
+
+    .globl  _gpu_groupnorm
+    .p2align 2
+_gpu_groupnorm:
+    mov     x3, #1024
+    mov     x4, #4
+    mov     x5, #12
+    mov     x6, #G_GN
+    b       Lkern
+
+    .globl  _gpu_conv4
+    .p2align 2
+_gpu_conv4:
+    mov     x3, #256
+    mov     x4, #7
+    mov     x5, #8
+    mov     x6, #G_CV
+    b       Lkern
+
+    .globl  _gpu_gdp
+    .p2align 2
+_gpu_gdp:
+    mov     x3, #256
+    mov     x4, #5
+    mov     x5, #8
+    mov     x6, #G_GD
+    b       Lkern
+
+    .globl  _gpu_conv4_keys
+    .p2align 2
+_gpu_conv4_keys:
+    mov     x3, #256
+    mov     x4, #3
+    mov     x5, #8
+    mov     x6, #G_CK
+    b       Lkern
+    .globl  _gpu_seam
+    .p2align 2
+_gpu_seam:
+    mov     x3, #256
+    mov     x4, #6
+    mov     x5, #12
+    mov     x6, #G_SE
+    b       Lkern
 
     .globl  _gpu_barrier
     .p2align 2

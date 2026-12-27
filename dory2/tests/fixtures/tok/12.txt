@@ -1,0 +1,1 @@
+camelCaseWord HTTPServer XMLHttpRequest snake_case_name SCREAMING_CASE kebab-case-name iPhone eBay McDonald ABCdef abcDEF aB Ab A b AB ab don'T O'Neil l'été

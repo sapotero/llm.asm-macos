@@ -1,0 +1,176 @@
+{
+ "messages": [
+  {
+   "role": "system",
+   "content": "Agent."
+  },
+  {
+   "role": "user",
+   "content": "Do it."
+  },
+  {
+   "role": "assistant",
+   "content": "Calling.",
+   "reasoning_content": "Plan:\n1. call\n",
+   "tool_calls": [
+    {
+     "id": "c1",
+     "type": "function",
+     "function": {
+      "name": "edit_file",
+      "arguments": "{\"text\":\" padded \",\"code\":\"int main(void) {\\n\\treturn a < b && c > d;\\n}\\n\",\"flag\":true,\"off\":false,\"none\":null,\"n\":-1.5,\"count\":42,\"obj\":{\"a\":[1,{\"b\":null}],\"s\":\"é\"},\"arr\":[\"src\",2,false],\"empty\":\"\"}"
+     }
+    }
+   ]
+  },
+  {
+   "role": "tool",
+   "tool_call_id": "c1",
+   "content": "done\n"
+  },
+  {
+   "role": "assistant",
+   "content": "Finished.",
+   "reasoning_content": "It worked.\n"
+  },
+  {
+   "role": "user",
+   "content": "Again."
+  },
+  {
+   "role": "assistant",
+   "content": null,
+   "tool_calls": [
+    {
+     "id": "c2",
+     "type": "function",
+     "function": {
+      "name": "noop",
+      "arguments": ""
+     }
+    }
+   ]
+  },
+  {
+   "role": "tool",
+   "tool_call_id": "c2",
+   "content": ""
+  },
+  {
+   "role": "assistant",
+   "content": "  Checking more. ",
+   "tool_calls": [
+    {
+     "id": "c3",
+     "type": "function",
+     "function": {
+      "name": "now",
+      "arguments": "{}"
+     }
+    }
+   ]
+  },
+  {
+   "role": "tool",
+   "tool_call_id": "c3",
+   "content": "12:00"
+  }
+ ],
+ "tools": [
+  {
+   "type": "function",
+   "function": {
+    "name": "edit_file",
+    "description": "  Edit a file.\nSecond line with <tags> & \"quotes\".  ",
+    "strict": true,
+    "parameters": {
+     "type": "object",
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#",
+     "properties": {
+      "path": {
+       "type": "string",
+       "description": " Absolute path ",
+       "minLength": 1,
+       "pattern": "^/.*"
+      },
+      "mode": {
+       "type": [
+        "string",
+        "null"
+       ],
+       "enum": [
+        "overwrite",
+        "append",
+        null
+       ],
+       "default": "overwrite"
+      },
+      "lines": {
+       "type": "array",
+       "items": {
+        "type": "integer"
+       },
+       "description": "Line numbers",
+       "maxItems": 10
+      },
+      "options": {
+       "type": "object",
+       "properties": {
+        "backup": {
+         "type": "boolean"
+        }
+       },
+       "required": [
+        "backup"
+       ],
+       "nullable": true
+      },
+      "count": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 2.5,
+       "default": 3,
+       "exclusiveMinimum": false
+      },
+      "label": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "number"
+        }
+       ],
+       "description": "Étiquette — 标签",
+       "default": null,
+       "title": "it's \"x\""
+      },
+      "any": {}
+     },
+     "required": [
+      "path",
+      "mode"
+     ]
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "noop"
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "now",
+    "description": "Current time",
+    "parameters": {
+     "type": "object",
+     "properties": {}
+    }
+   }
+  }
+ ]
+}

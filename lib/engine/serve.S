@@ -42,6 +42,7 @@
 #define S_STOP 184
 #define S_TPTR 192
 #define S_SNAP 200
+#define S_SNAP_AT 208
 #ifdef DRAFT_MAX
 #define S_LOGITS 256
 #define S_DLEFT 264
@@ -520,7 +521,11 @@ Lcase2:
     ldr     x21, [x28, #S_KEPT_PROMPT]
     cbz     x21, Lstart
     cmp     x25, x21
+#ifdef SNAP_TAIL
+    b.ls    Lstart
+#else
     b.lo    Lstart
+#endif
     adr_of  x0, newids
     mov     x1, x26
     lsl     x2, x21, #2
@@ -544,6 +549,17 @@ Lstart:
     cmp     x24, x8
     csel    x24, x24, x8, lo
     str     x22, [x28, #S_CACHED]
+#ifdef SNAP_TAIL
+    subs    x8, x25, #SNAP_TAIL
+    csel    x8, x8, xzr, hi
+    cmp     x8, x24
+    csel    x8, x8, xzr, hi
+    str     x8, [x28, #S_SNAP_AT]
+    ldr     x9, [x28, #S_KEPT_PROMPT]
+    cmp     x22, x9
+    csel    x9, x9, xzr, hs
+    str     x9, [x28, #S_KEPT_PROMPT]
+#endif
     mov     x0, x26
     adr_of  x1, newids
     lsl     x2, x25, #2
@@ -558,7 +574,14 @@ Lprefill:
     adr_of  x8, _g_cancel
     ldr     w8, [x8]
     cbnz    w8, Lcancel_pre
+#ifdef SNAP_TAIL
+    ldr     x8, [x28, #S_SNAP_AT]
+    cmp     x8, x24
+    csel    x8, x8, x25, hi
+    sub     x0, x8, x24
+#else
     sub     x0, x25, x24
+#endif
     bl      _model_block_len
     mov     x1, x0
     add     x0, x26, x24, lsl #2
@@ -569,8 +592,14 @@ Lprefill:
     bl      _model_forward_block
     cbnz    w0, Lcancel_pre
     str     x24, [x28, #S_CACHE_N]
+#ifdef SNAP_TAIL
+    ldr     x8, [x28, #S_SNAP_AT]
+    cmp     x24, x8
+    b.ne    Lsnap_done
+#else
     cmp     x24, x25
     b.lo    Lprefill
+#endif
 #if SLIDE_REGION
     ldr     x0, [x28, #S_SNAP]
     ldr     x1, [x27, #CTX_K_SLIDE]
@@ -582,7 +611,14 @@ Lprefill:
     ldr     x1, [x27, #CTX_V_SLIDE]
     bl      _memcpy
 #endif
+#ifdef SNAP_TAIL
+    str     x24, [x28, #S_KEPT_PROMPT]
+Lsnap_done:
+    cmp     x24, x25
+    b.lo    Lprefill
+#else
     str     x25, [x28, #S_KEPT_PROMPT]
+#endif
     bl      now_ns
     str     x0, [x28, #S_T1]
 
@@ -851,10 +887,12 @@ Lcancel_pre:
     str     x0, [x28, #S_T1]
     str     xzr, [x28, #S_KEPT_N]
     str     xzr, [x28, #S_CACHE_N]
+#ifndef SNAP_TAIL
     ldr     x8, [x28, #S_KEPT_PROMPT]
     cmp     x22, x8
     csel    x8, x8, xzr, hs
     str     x8, [x28, #S_KEPT_PROMPT]
+#endif
 Lcancel:
     mov     x8, #-1
     str     x8, [x28, #S_STOP]

@@ -447,6 +447,12 @@ kernel void as(device const float *Q [[buffer(0)]], device const half *KC [[buff
     split<7>(Q, KC, VC, P, SM, a, tg, lane);
 }
 
+kernel void as3(device const float *Q [[buffer(0)]], device const half *KC [[buffer(1)]], device const half *VC [[buffer(2)]],
+                device float *P [[buffer(3)]], device float *SM [[buffer(4)]], constant AS &a [[buffer(5)]],
+                uint tg [[threadgroup_position_in_grid]], uint lane [[thread_index_in_simdgroup]]) {
+    split<3>(Q, KC, VC, P, SM, a, tg, lane);
+}
+
 kernel void aj(device const float *P [[buffer(0)]], device const float *SM [[buffer(1)]], device float *O [[buffer(2)]],
                constant AS &a [[buffer(3)]], uint h [[threadgroup_position_in_grid]], uint t [[thread_index_in_threadgroup]]) {
     uint nb = min(a.nb, uint(JB));
@@ -1139,4 +1145,223 @@ kernel void mv256(device const uint2 *W [[buffer(0)]], device const half2 *C [[b
         float a = simd_sum(acc[i]);
         if (lane == 0 && r0 + i < p.rows) O[r0 + i] = a;
     }
+}
+
+struct MB {
+    uint rows, in_dim, xs, os, nb, flags;
+};
+
+static inline float2 mb_out(float2 v, device const float *G, device const float2 *o, uint c, uint flags) {
+    if (flags & 2) v = max(v, 0.0f) * max(v, 0.0f);
+    if (flags & 1) v *= *(device const float2 *)(G + c);
+    return flags & 4 ? *o + v : v;
+}
+
+kernel void mb(device const ushort4 *W [[buffer(0)]], device const float *G [[buffer(1)]], device const float *X [[buffer(2)]],
+               device float *O [[buffer(3)]], constant MB &p [[buffer(4)]], uint2 tg [[threadgroup_position_in_grid]],
+               uint t [[thread_index_in_threadgroup]], uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
+    constexpr uint NI = BN / 16;
+    threadgroup bfloat wt[32 * LD];
+    threadgroup float xt[BN * MK];
+    uint r0 = tg.x * BM, n0 = tg.y * BN, wr = t / 2, wh = t % 2, xi = t / 4, xq = t % 4;
+    device const ushort4 *wp = W + ulong(min(r0 + wr, p.rows - 1)) * (p.in_dim / 4) + wh * 4;
+    device const float4 *xp = (device const float4 *)(X + ulong(min(n0 + xi, p.nb - 1)) * p.xs) + xq * 2;
+    threadgroup bfloat *wd = wt + wh * 16 * LD + wr;
+    threadgroup float4 *xd = (threadgroup float4 *)(xt + xi * MK + xq * 8);
+    uint sn = sg / 2 * (BN / 2), sr = sg % 2 * 32, qd = lane / 4;
+    uint fm = (qd & 4) + (lane / 2) % 4, fn = (qd & 2) * 2 + lane % 2 * 2;
+    bool live = n0 + sn < p.nb;
+    simdgroup_float8x8 pm[NI][4];
+    for (uint i = 0; i < NI; i++)
+        for (uint j = 0; j < 4; j++) pm[i][j] = make_filled_simdgroup_matrix<float, 8, 8>(0.0f);
+    for (uint g = 0; g < p.in_dim / 32; g++) {
+        for (uint k = 0; k < 4; k++) {
+            bfloat4 w = as_type<bfloat4>(wp[g * 8 + k]);
+            for (uint c = 0; c < 4; c++) wd[(k * 4 + c) * LD] = w[c];
+        }
+        for (uint k = 0; k < 2; k++) xd[k] = xp[g * 8 + k];
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        for (uint k = 0; live && k < 32; k += 8) {
+            simdgroup_bfloat8x8 mw[4];
+            for (uint j = 0; j < 4; j++) simdgroup_load(mw[j], wt + k * LD + sr + j * 8, LD);
+            for (uint i = 0; i < NI; i++) {
+                simdgroup_float8x8 mx;
+                te(mx) = *(threadgroup float2 *)(xt + (sn + i * 8 + fm) * MK + k + fn);
+                for (uint j = 0; j < 4; j++) simdgroup_multiply_accumulate(pm[i][j], mx, mw[j], pm[i][j]);
+            }
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+    }
+    for (uint i = 0; i < NI; i++) {
+        uint n = n0 + sn + i * 8 + fm;
+        for (uint j = 0; j < 4; j++) {
+            uint c = r0 + sr + j * 8 + fn;
+            if (n >= p.nb || c >= p.rows) continue;
+            device float2 *o = (device float2 *)(O + ulong(n) * p.os + c);
+            *o = mb_out(te(pm[i][j]), G, o, c, p.flags);
+        }
+    }
+}
+
+kernel void mvb(device const ushort4 *W [[buffer(0)]], device const float *G [[buffer(1)]], device const float4 *X [[buffer(2)]],
+                device float *O [[buffer(3)]], constant MB &p [[buffer(4)]], uint tg [[threadgroup_position_in_grid]],
+                uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
+    uint r0 = (tg * 2 + sg) * 4, n = p.in_dim / 4;
+    if (r0 >= p.rows) return;
+    device const ushort4 *w[4];
+    float4 acc[4];
+    for (uint i = 0; i < 4; i++) {
+        w[i] = W + ulong(min(r0 + i, p.rows - 1)) * n + lane;
+        acc[i] = 0;
+    }
+    for (uint k = 0; k < n; k += 32) {
+        float4 x = X[k + lane];
+        for (uint i = 0; i < 4; i++) acc[i] += x * as_type<float4>(uint4(w[i][k]) << 16);
+    }
+    for (uint i = 0; i < 4; i++) {
+        float v = simd_sum(dot(acc[i], float4(1)));
+        if (lane != i || r0 + i >= p.rows) continue;
+        if (p.flags & 2) v = max(v, 0.0f) * max(v, 0.0f);
+        if (p.flags & 1) v *= G[r0 + i];
+        O[r0 + i] = p.flags & 4 ? O[r0 + i] + v : v;
+    }
+}
+
+struct GN {
+    uint n, groups;
+    float eps;
+};
+
+kernel void gn(device const float *X [[buffer(0)]], device float *H [[buffer(1)]], device const float *W [[buffer(2)]],
+               device const float *B [[buffer(3)]], constant GN &r [[buffer(4)]], uint tg [[threadgroup_position_in_grid]],
+               uint t [[thread_index_in_threadgroup]], uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
+    threadgroup float ps[32];
+    uint n = min(r.n, 16384u), g = tg % r.groups;
+    X += ulong(tg) * n, H += ulong(tg) * n, W += g * n, B += g * n;
+    float sum = 0;
+    for (uint i = t; i < n; i += 1024) sum = fma(X[i], X[i], sum);
+    sum = simd_sum(sum);
+    if (lane == 0) ps[sg] = sum;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    sum = simd_sum(ps[lane]);
+    float s = precise::divide(1.0f, precise::sqrt(precise::divide(sum, float(n)) + r.eps));
+    for (uint i = t; i < n; i += 1024) H[i] = fma(X[i] * s, W[i], B[i]);
+}
+
+#define SEQ_MAX 4096
+
+static inline float silu1(float x) {
+    float e = precise::exp(-abs(x));
+    return precise::divide((x < 0 ? e : 1.0f) * x, e + 1.0f);
+}
+
+#define DK 64
+#define DV 32
+#define DH 96
+#define DG 12
+#define DM 3
+#define DKD (DK * DH / DG)
+#define DVD (DV * DH)
+#define DAB ((DM + 1) * DH)
+
+struct CV {
+    uint n, xs;
+};
+
+kernel void cv(device float *X [[buffer(0)]], device const float4 *W [[buffer(1)]], device float *S [[buffer(2)]],
+               device float *Z [[buffer(3)]], device float *AB [[buffer(4)]], device const float *AD [[buffer(5)]],
+               device const float *DT [[buffer(6)]], constant CV &p [[buffer(7)]], uint c [[thread_position_in_grid]]) {
+    if (c >= DM * DVD) return;
+    float4 w = W[c];
+    float3 s = float3(S[c * 3], S[c * 3 + 1], S[c * 3 + 2]);
+    uint g = c - DVD;
+    float ad = AD[g % DH], dt = DT[g % DH];
+    for (uint t = 0, n = min(p.n, uint(SEQ_MAX)); t < n; t++) {
+        device float *x = X + ulong(t) * p.xs + c, *z = Z + ulong(t) * DVD + c, *ab = AB + ulong(t) * DAB + g;
+        float xv = *x;
+        *x = silu1(dot(w.xyz, s) + w.w * xv);
+        s = float3(s.yz, xv);
+        if (c < DVD)
+            *z = silu1(*z);
+        else if (g < DH) {
+            float a = *ab + dt;
+            *ab = precise::exp((a > 20.0f ? a : precise::log(1.0f + precise::exp(a))) * ad);
+        } else if (g < DAB)
+            *ab = precise::divide(1.0f, 1.0f + precise::exp(-*ab));
+    }
+    S[c * 3] = s.x, S[c * 3 + 1] = s.y, S[c * 3 + 2] = s.z;
+}
+
+kernel void ck(device float *X [[buffer(0)]], device const float4 *W [[buffer(1)]], device float *S [[buffer(2)]],
+               constant CV &p [[buffer(3)]], uint i [[thread_position_in_grid]]) {
+    if (i >= (DM + 1) * DKD / 2) return;
+    uint c = DM * DVD + i / 32 * DK + i % 32;
+    float4 w0 = W[c], w1 = W[c + 32];
+    float3 s0 = float3(S[c * 3], S[c * 3 + 1], S[c * 3 + 2]), s1 = float3(S[c * 3 + 96], S[c * 3 + 97], S[c * 3 + 98]);
+    for (uint t = 0, n = min(p.n, uint(SEQ_MAX)); t < n; t++) {
+        device float *x = X + ulong(t) * p.xs + c;
+        float2 xv = float2(x[0], x[32]);
+        float2 y = float2(silu1(dot(w0.xyz, s0) + w0.w * xv.x), silu1(dot(w1.xyz, s1) + w1.w * xv.y));
+        s0 = float3(s0.yz, xv.x), s1 = float3(s1.yz, xv.y);
+        y *= precise::divide(1.0f, precise::sqrt(simd_sum(dot(y, y)) + 1e-6f));
+        x[0] = y.x, x[32] = y.y;
+    }
+    S[c * 3] = s0.x, S[c * 3 + 1] = s0.y, S[c * 3 + 2] = s0.z;
+    S[c * 3 + 96] = s1.x, S[c * 3 + 97] = s1.y, S[c * 3 + 98] = s1.z;
+}
+
+struct GD {
+    uint n, ms;
+};
+
+#define DP 8
+#define DE (DK / DP / 4)
+
+static inline float gdot(thread float4 *s, device const float4 *k) {
+    float4 uu = 0;
+    for (uint d = 0; d < DE; d++) uu += s[d] * k[d];
+    float u = dot(uu, float4(1));
+    for (uint b = 1; b < DP; b *= 2) u += simd_shuffle_xor(u, b);
+    return u;
+}
+
+kernel void gd(device const float *M [[buffer(0)]], device const float *Z [[buffer(1)]], device const float *AB [[buffer(2)]],
+               device float *S [[buffer(3)]], device float *O [[buffer(4)]], constant GD &p [[buffer(5)]],
+               uint id [[thread_position_in_grid]]) {
+    if (id >= DVD * DP) return;
+    uint i = id / DP, h = i / DV, e = id % DP * (DK / DP);
+    device float4 *sp = (device float4 *)(S + i * DK + e);
+    float4 s[DE];
+    for (uint d = 0; d < DE; d++) s[d] = sp[d];
+    for (uint t = 0, n = min(p.n, uint(SEQ_MAX)); t < n; t++) {
+        device const float *m = M + ulong(t) * p.ms, *ab = AB + ulong(t) * DAB;
+        device const float4 *k = (device const float4 *)(m + DM * DVD + h / DG * DK + e);
+        float decay = ab[h];
+        for (uint d = 0; d < DE; d++) s[d] *= decay;
+        for (uint j = 0; j < DM; j++, k += DKD / 4) {
+            float dl = (m[j * DVD + i] - gdot(s, k)) * ab[(j + 1) * DH + h];
+            for (uint d = 0; d < DE; d++) s[d] += k[d] * dl;
+        }
+        float u = gdot(s, k);
+        if (e == 0) O[ulong(t) * DVD + i] = u * precise::divide(1.0f, precise::sqrt(float(DK))) * Z[ulong(t) * DVD + i];
+    }
+    for (uint d = 0; d < DE; d++) sp[d] = s[d];
+}
+
+struct SE {
+    uint n, dim, op;
+};
+
+kernel void se(device float *A [[buffer(0)]], device const float *B [[buffer(1)]], device const float *C [[buffer(2)]],
+               device float *E [[buffer(3)]], device const float *V1 [[buffer(4)]], device const float *V2 [[buffer(5)]],
+               constant SE &p [[buffer(6)]], uint i [[thread_position_in_grid]]) {
+    if (i >= p.n) return;
+    uint d = i % p.dim;
+    float b = B[i];
+    if (p.op == 0)
+        A[i] = E[i] = b + C[i];
+    else if (p.op == 1)
+        A[i] += b * V1[d];
+    else
+        A[i] = b + precise::divide(V2[d], 1.0f + precise::exp(-(C[i] + V1[d]))) * (E[i] - b);
 }

@@ -1,0 +1,21 @@
+<s><|im_start|>system
+You are helpful.<|im_end|>
+<|im_start|>user
+Hi<|im_end|>
+<|im_start|>assistant
+<think>
+Hmm.
+</think>
+
+<tool_call>
+<function=get_weather>
+<parameter=city>
+Paris
+</parameter>
+</function>
+</tool_call><|im_end|>
+<|im_start|>user
+<tool_response>
+{"t": 21}
+</tool_response><|im_end|>
+</s>[INST]x[/INST]<unk><SPECIAL_18> <|im_start| > <think

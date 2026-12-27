@@ -1,0 +1,120 @@
+<|im_start|>system
+You are a coding agent.
+
+# Tools
+
+You have access to the following functions:
+
+<tools>
+<function>
+<name>get_weather</name>
+<description>Get the current weather for a city.</description>
+<parameters>
+<parameter>
+<name>city</name>
+<type>string</type>
+<description>City name</description>
+</parameter>
+<parameter>
+<name>unit</name>
+<type>string</type>
+<enum>["celsius", "fahrenheit"]</enum>
+</parameter>
+<required>["city"]</required>
+</parameters>
+</function>
+<function>
+<name>edit_file</name>
+<description>Edit a file.
+Second line with <tags> & "quotes".</description>
+<parameters>
+<parameter>
+<name>path</name>
+<type>string</type>
+<description>Absolute path</description>
+<minLength>1</minLength>
+<pattern>^/.*</pattern>
+</parameter>
+<parameter>
+<name>mode</name>
+<type>['string', 'null']</type>
+<enum>["overwrite", "append", null]</enum>
+<default>overwrite</default>
+</parameter>
+<parameter>
+<name>lines</name>
+<type>array</type>
+<description>Line numbers</description>
+<items>{"type": "integer"}</items>
+<maxItems>10</maxItems>
+</parameter>
+<parameter>
+<name>options</name>
+<type>object</type>
+<properties>{"backup": {"type": "boolean"}}</properties>
+<required>["backup"]</required>
+<nullable>True</nullable>
+</parameter>
+<parameter>
+<name>count</name>
+<type>integer</type>
+<minimum>0</minimum>
+<maximum>2.5</maximum>
+<default>3</default>
+<exclusiveMinimum>False</exclusiveMinimum>
+</parameter>
+<parameter>
+<name>label</name>
+<description>Étiquette — 标签</description>
+<anyOf>[{"type": "string"}, {"type": "number"}]</anyOf>
+<default>None</default>
+<title>it's "x"</title>
+</parameter>
+<parameter>
+<name>any</name>
+</parameter>
+<additionalProperties>False</additionalProperties>
+<$schema>http://json-schema.org/draft-07/schema#</$schema>
+<required>["path", "mode"]</required>
+</parameters>
+<strict>True</strict>
+</function>
+<function>
+<name>noop</name>
+<parameters>
+</parameters>
+</function>
+<function>
+<name>now</name>
+<description>Current time</description>
+<parameters>
+</parameters>
+</function>
+</tools>
+
+If you choose to call a function ONLY reply in the following format with NO suffix:
+
+<tool_call>
+<function=example_function_name>
+<parameter=example_parameter_1>
+value_1
+</parameter>
+<parameter=example_parameter_2>
+This is the value for the second parameter
+that can span
+multiple lines
+</parameter>
+</function>
+</tool_call>
+
+<IMPORTANT>
+Reminder:
+- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags
+- Required parameters MUST be specified
+- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after
+- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls
+</IMPORTANT><|im_end|>
+<|im_start|>user
+Fix it.<|im_end|>
+<|im_start|>assistant
+<think>

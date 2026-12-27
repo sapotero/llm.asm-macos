@@ -1,0 +1,30 @@
+<|im_start|>system
+<|im_end|>
+<|im_start|>user
+A<|im_end|>
+<|im_start|>assistant
+<think>
+think B
+</think>B<|im_end|>
+<|im_start|>user
+C<|im_end|>
+<|im_start|>assistant
+<think>
+think D
+</think>D
+<tool_call>
+<function=noop>
+</function>
+</tool_call>
+<|im_end|>
+<|im_start|>user
+<tool_response>
+r
+</tool_response>
+<|im_end|>
+<|im_start|>user
+E
+
+{reasoning effort: efficient}<|im_end|>
+<|im_start|>assistant
+<think>

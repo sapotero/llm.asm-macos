@@ -1,0 +1,89 @@
+{
+ "messages": [
+  {
+   "role": "user",
+   "content": "A"
+  },
+  {
+   "role": "assistant",
+   "content": "<think>\ninline\n</think>\n\nB",
+   "tool_calls": [
+    {
+     "id": "c1",
+     "type": "function",
+     "function": {
+      "name": "noop",
+      "arguments": "{}"
+     }
+    }
+   ]
+  },
+  {
+   "role": "tool",
+   "tool_call_id": "c1",
+   "content": "r1"
+  },
+  {
+   "role": "assistant",
+   "content": "pre<think>rest",
+   "tool_calls": [
+    {
+     "id": "c2",
+     "type": "function",
+     "function": {
+      "name": "noop",
+      "arguments": "{}"
+     }
+    }
+   ]
+  },
+  {
+   "role": "tool",
+   "tool_call_id": "c2",
+   "content": "r2"
+  },
+  {
+   "role": "assistant",
+   "content": "plain",
+   "reasoning_content": "why\n",
+   "tool_calls": [
+    {
+     "id": "c3",
+     "type": "function",
+     "function": {
+      "name": "noop",
+      "arguments": "{}"
+     }
+    }
+   ]
+  },
+  {
+   "role": "tool",
+   "tool_call_id": "c3",
+   "content": "r3"
+  },
+  {
+   "role": "user",
+   "content": "B"
+  },
+  {
+   "role": "assistant",
+   "content": "<think>\nkeep\n</think>\n\nC",
+   "tool_calls": [
+    {
+     "id": "c4",
+     "type": "function",
+     "function": {
+      "name": "noop",
+      "arguments": "{}"
+     }
+    }
+   ]
+  },
+  {
+   "role": "tool",
+   "tool_call_id": "c4",
+   "content": "r4"
+  }
+ ]
+}

@@ -38,6 +38,14 @@ const charts = {
       { title: 'Prompt processing, tok/s', note: 'higher is better', data: [['125.76', '122.2', '120.7'], ['127.88', '125.8', '120.5'], ['126.74', '123.5', '114.4']] },
     ],
   },
+  dory2: {
+    ref: 'llama.cpp',
+    rows: ['200-token prompt', '1901-token prompt', '3166-token prompt'],
+    panels: [
+      { title: 'Decode, tok/s', note: 'higher is better', data: [['22.08', '20.99'], ['22.26', '20.89'], ['22.15', '20.71']] },
+      { title: 'Prompt processing, tok/s', note: 'higher is better', data: [['486.78', '403.0'], ['574.93', '492.6'], ['573.11', '494.1']] },
+    ],
+  },
   whisper: {
     ref: 'mlx-whisper',
     rows: ['Spanish', 'English', 'Russian'],

@@ -1,0 +1,80 @@
+{
+ "messages": [
+  {
+   "role": "user",
+   "content": "Run it."
+  },
+  {
+   "role": "assistant",
+   "content": "",
+   "reasoning_content": "Running.\n",
+   "tool_calls": [
+    {
+     "id": "c1",
+     "type": "function",
+     "function": {
+      "name": "run",
+      "arguments": "{\"text\":\" padded \",\"code\":\"int main(void) {\\n\\treturn a < b && c > d;\\n}\\n\",\"flag\":true,\"off\":false,\"none\":null,\"n\":-1.5,\"count\":42,\"obj\":{\"a\":[1,{\"b\":null}],\"s\":\"é\"},\"arr\":[\"src\",2,false],\"empty\":\"\",\"digits\":\"123\",\"tricky\":\"a </parameter> b <|im_end|> c </function> d <b>&amp;</b>\",\"extra\":[7]}"
+     }
+    }
+   ]
+  },
+  {
+   "role": "tool",
+   "tool_call_id": "c1",
+   "content": "ok"
+  }
+ ],
+ "tools": [
+  {
+   "type": "function",
+   "function": {
+    "name": "run",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "text": {
+       "type": "string"
+      },
+      "code": {
+       "type": "string"
+      },
+      "flag": {
+       "type": "boolean"
+      },
+      "off": {
+       "type": "boolean"
+      },
+      "none": {
+       "type": [
+        "integer",
+        "null"
+       ]
+      },
+      "n": {
+       "type": "number"
+      },
+      "count": {
+       "type": "integer"
+      },
+      "obj": {
+       "type": "object"
+      },
+      "arr": {
+       "type": "array"
+      },
+      "empty": {
+       "type": "string"
+      },
+      "digits": {
+       "type": "string"
+      },
+      "tricky": {
+       "type": "string"
+      }
+     }
+    }
+   }
+  }
+ ]
+}
