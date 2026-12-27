@@ -70,13 +70,16 @@
 #define G_MV8 328
 #define G_MB4 336
 #define G_MV4 344
-#define G_CB 352
-#define G_ENC 360
-#define G_POOL 368
-#define G_NBUF 376
-#define G_SEL 384
-#define G_RSET 584
-#define G_BUFS 592
+#define G_MP 352
+#define G_MP8 360
+#define G_MP4 368
+#define G_CB 376
+#define G_ENC 384
+#define G_POOL 392
+#define G_NBUF 400
+#define G_SEL 408
+#define G_RSET 608
+#define G_BUFS 616
 #define BUF_ENTRY 24
 #define MAX_BUFS 64
 #define G_SIZE (G_BUFS + BUF_ENTRY * MAX_BUFS)
@@ -84,7 +87,7 @@
 #define MV_MAX_BATCH 1
 #define MS_MAX_BATCH 16
 #define MQ_MAX_BATCH 8
-#define N_KERNELS 42
+#define N_KERNELS 45
 #define DISPATCH_CONCURRENT 1
 #define PROT_RW 3
 #define MAP_ANON_PRIVATE 0x1002
@@ -167,6 +170,9 @@ kernel_names:
     .asciz  "mv8"
     .asciz  "mb4"
     .asciz  "mv4"
+    .asciz  "mp"
+    .asciz  "mp8"
+    .asciz  "mp4"
 metal_src:
     .incbin "gpu.metal"
     .byte   0
@@ -970,7 +976,7 @@ _gpu_matvec4_256:
 _gpu_matmul_bf16:
     mov     x7, #128
     mov     x4, #4
-    mov     x5, #24
+    mov     x5, #32
     mov     x6, #G_MB
     b       Lkern2
 
@@ -979,7 +985,7 @@ _gpu_matmul_bf16:
 _gpu_matvec_bf16:
     mov     x3, #64
     mov     x4, #4
-    mov     x5, #24
+    mov     x5, #32
     mov     x6, #G_MVB
     b       Lkern
 
@@ -990,7 +996,7 @@ _gpu_matmul_fp8:
 Lmatmul_q:
     mov     x7, #128
     mov     x4, #5
-    mov     x5, #28
+    mov     x5, #32
     b       Lkern2
 
     .globl  _gpu_matmul_fp4
@@ -1006,7 +1012,7 @@ _gpu_matvec_fp8:
 Lmatvec_q:
     mov     x3, #64
     mov     x4, #5
-    mov     x5, #28
+    mov     x5, #32
     b       Lkern
 
     .globl  _gpu_matvec_fp4
@@ -1014,6 +1020,30 @@ Lmatvec_q:
 _gpu_matvec_fp4:
     mov     x6, #G_MV4
     b       Lmatvec_q
+
+    .globl  _gpu_matmul_bf16_prompt
+    .p2align 2
+_gpu_matmul_bf16_prompt:
+    mov     x4, #4
+    mov     x6, #G_MP
+Lmatmul_p:
+    mov     x7, #64
+    mov     x5, #32
+    b       Lkern2
+
+    .globl  _gpu_matmul_fp8_prompt
+    .p2align 2
+_gpu_matmul_fp8_prompt:
+    mov     x4, #5
+    mov     x6, #G_MP8
+    b       Lmatmul_p
+
+    .globl  _gpu_matmul_fp4_prompt
+    .p2align 2
+_gpu_matmul_fp4_prompt:
+    mov     x4, #5
+    mov     x6, #G_MP4
+    b       Lmatmul_p
 
     .globl  _gpu_groupnorm
     .p2align 2

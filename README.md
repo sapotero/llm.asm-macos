@@ -13,7 +13,7 @@ One reusable engine, seven models and one application built on two of them:
 - **[Nanbeige4.3-33B](#nanbeige43-33b)**: dense 33B transformer, 4-bit weights, everything on the GPU. Decodes 1.1x to 3.7x faster than mlx-lm.
 
 - **[Muse-Glimmer-1.5-30B](#muse-glimmer-15-30b)**: Meta's 30B coding model from the official 4-bit GGUF, on the GPU. Decodes 1.1x faster than llama.cpp and 1.2x faster than MLX.
-- **[Dory2.0-4B](#dory20-4b)**: NVIDIA's 4B looped model from the official BF16 GGUF, on the GPU. Decodes 1.05x to 1.07x faster than llama.cpp and processes prompts 1.16x to 1.21x faster; with NVIDIA's NVFP4 release it decodes at 50 tok/s, and file edits run 8x faster with drafts.
+- **[Dory2.0-4B](#dory20-4b)**: NVIDIA's 4B looped model from the official BF16 GGUF, on the GPU. Decodes 1.08x faster than llama.cpp and processes prompts 1.27x to 1.33x faster; with NVIDIA's NVFP4 release it decodes at 50 tok/s, and file edits run 8x faster with drafts.
 - **[Whisper large-v3-turbo](#whisper-large-v3-turbo)**: speech to text, 32-layer encoder and 4-layer decoder in fp16 on the GPU. Transcribes an utterance 1.6x faster than mlx-whisper at the same accuracy.
 - **[Hy-MT3-1.8B](#hy-mt3-18b)**: dense 1.8B translation model, 4-bit weights, on the GPU. Decodes sentences 1.1x faster than mlx-lm and is slower on a long paragraph and to the first token.
 - **[Live translation chat](#live-translation-chat)**: two people, one microphone, two languages. Whisper hears, Hy-MT3 translates, one command starts it.
@@ -105,7 +105,7 @@ NVIDIA's 4B looped model: a 24-layer block of Gated DeltaProduct, attention and 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/dory2-dark.svg">
-  <img src="docs/img/dory2-light.svg" alt="Dory2.0-4B against llama.cpp on prompts of 200, 1901 and 3166 tokens, two loops: decode 22.08, 22.26, 22.15 against 20.99, 20.89, 20.71 tok/s; prompt processing 486.78, 574.93, 573.11 against 403.0, 492.6, 494.1 tok/s">
+  <img src="docs/img/dory2-light.svg" alt="Dory2.0-4B against llama.cpp on prompts of 200, 1901 and 3166 tokens, two loops: decode 22.92, 22.83, 22.68 against 21.15, 21.05, 20.89 tok/s; prompt processing 516.99, 660.27, 654.93 against 405.8, 495.1, 496.6 tok/s">
 </picture>
 
 ```sh
@@ -114,7 +114,7 @@ cd dory2 && scripts/download.sh && make serve
 
 Rewriting a 154-line C file with one function renamed (2519 tokens, temperature 0) takes 15.6 s at 230.88 tok/s with prompt-lookup drafts, against 125.6 s at 20.94 tok/s on `llama-server`; the text is the same.
 
-A new session with the same 13,448-token system prompt gets its first token in 0.22 s against 0.19 s on llama.cpp (25.00 s and 28.85 s cold).
+A new session with the same 13,448-token system prompt gets its first token in 0.22 s against 0.19 s on llama.cpp (25.00 s and 28.85 s cold); a cold 16,168-token prompt takes 26.94 s.
 
 NVIDIA's NVFP4 release (3.50 GB, 4-bit and 8-bit matrices) decodes at 50.78 / 50.09 / 50.26 tok/s on the same prompts, prefill level with BF16:
 

@@ -40,14 +40,14 @@ Prompt-lookup drafts as in Nanbeige and Glimmer (`DRAFT_MAX` 31, a match of at l
 OPENCODE_CONFIG=/path/to/llm.asm-macos/dory2/opencode.jsonc opencode -m asm/dory2
 ```
 
-The config defines a provider `asm` with `baseURL` `http://127.0.0.1:11606/v1` and a model `dory2` with a 262144-token context and `max_completion_tokens` 8192. opencode 2.1.4, `opencode run --standalone --auto "Fix the bug in calc.py so add returns the sum. Edit the file."` on a two-line file, a system message of about 13,500 tokens, High Power mode, temperature 1.0, sessions in a row against one server: fixed in 37.9 s and 13.0 s, against 49.0 s and 16.6 s on `llama-server`; 40.4 s, 14.5 s and 18.2 s before the drafts, 36.3 s and 36.2 s before the message snapshots.
+The config defines a provider `asm` with `baseURL` `http://127.0.0.1:11606/v1` and a model `dory2` with a 262144-token context and `max_completion_tokens` 8192. opencode 2.1.4, `opencode run --standalone --auto "Fix the bug in calc.py so add returns the sum. Edit the file."` on a two-line file, a system message of about 13,500 tokens, High Power mode, temperature 1.0, sessions in a row against one server: fixed in 37.9 s and 13.0 s, against 49.0 s and 16.6 s on `llama-server`; 40.4 s, 14.5 s and 18.2 s before the drafts, 36.3 s and 36.2 s before the message snapshots. First session against a fresh server with the prompt kernels, one run each on battery: 35.0 s on BF16 and 31.6 s on NVFP4, 37.9 s and 34.3 s before.
 
 ## Checks
 
 `make check`:
 
 - `toktest`: 18 fixtures against HF `tokenizers` 1.0.0 (prose, code with CRLF, numbers, unicode marks, CJK, emoji, special tokens);
-- `build/forward_driver`: the 3 fixtures in `tests/fixtures/gen/` (23, 26 and 210 tokens) against llama.cpp logits on the same GGUF at K=2: cosine 0.999982, 0.999991, 0.999991, same argmax, 32 of 32 greedy ids free-running and teacher-forced; the 210-token prompt in blocks of 77 against one block and a restored snapshot run again, largest logit difference 0; a snapshot after 100 shared tokens restored under the caches of another prompt, 32 other tokens against a cold run, largest logit difference 0; one and two draft blocks of 12 tokens with 0, 3, 6, 9 and 12 rows kept against one block of the kept tokens, largest logit difference 5.5e-05 in the last kept row and 0 in the 2 tokens after it;
+- `build/forward_driver`: the 3 fixtures in `tests/fixtures/gen/` (23, 26 and 210 tokens) against llama.cpp logits on the same GGUF at K=2: cosine 0.999982, 0.999991, 0.999991, same argmax, 32 of 32 greedy ids free-running and teacher-forced; the 210-token prompt in blocks of 77 against one block and a restored snapshot run again, largest logit difference 0; a snapshot after 100 shared tokens restored under the caches of another prompt, 32 other tokens against a cold run, largest logit difference 0; one and two draft blocks of 12 tokens with 0, 3, 6, 9 and 12 rows kept against one block of the kept tokens, largest logit difference 5.1e-05 in the last kept row and 0 in the 2 tokens after it;
 - K=1 against `tests/ref.c`, a C reference of the whole model: cosine 1.000000, 32 of 32 greedy ids;
 - stop on `<|im_end|>`, and `tests/server_test.mjs` (16 render fixtures, reasoning, tool calls, parallel and truncated tool calls, thinking off, stop, errors);
 - `tests/snap_test.mjs`, the engine behind the server with `SNAPS=3`: the same system message with another user message (405 of 422 tokens reused), a follow-up turn, the same history with another user message (423 of 439), the first prompt again, another system message, a repeated prompt without messages; `cached_tokens` equals the token count up to the restored `<|im_end|>`, 252 logprobs (6 tokens with 20 alternatives, two prompts) against cold runs of the same prompts, largest difference 0;
@@ -57,11 +57,12 @@ The config defines a provider `asm` with `baseURL` `http://127.0.0.1:11606/v1` a
 
 ## Numbers
 
-Apple M4 Pro, 48 GB, High Power mode (`pmset -g` `powermode 2`), 2026-12-27. `build/asm-llm --tokens <ids> -n 64 --temp 0`, the first 200, 1901 and 3166 ids of fixture 04, best of 3:
+Apple M4 Pro, 48 GB, High Power mode (`pmset -g` `powermode 2`), 2026-12-27. `build/asm-llm --tokens <ids> -n 64 --temp 0`, the first 200, 1901 and 3166 ids of fixture 04, best of 3, on battery:
 
-- K=2: prefill 486.78 / 574.93 / 573.11 tok/s, decode 22.08 / 22.26 / 22.15 tok/s
-- K=1, 1901 tokens: prefill 841.11 tok/s, decode 31.69 tok/s
-- K=4, 1901 tokens: prefill 350.26 tok/s, decode 13.96 tok/s
+- K=2: prefill 514.96 / 661.47 / 658.24 tok/s, decode 22.93 / 22.73 / 22.56 tok/s; 497.94 / 579.82 / 575.53 tok/s before the prompt kernels
+- K=2, 13,500 tokens (fixture 04 repeated, `-n 8`): prefill 623.61 tok/s, 21.65 s; 552.25 tok/s, 24.45 s before
+- K=1, 1901 tokens: prefill 976.62 tok/s, decode 31.98 tok/s
+- K=4, 1901 tokens, 30 s between runs: prefill 403.48 tok/s, decode 14.31 tok/s
 
 Weights read per decoded token: 7.23 GB at K=1, 10.19 GB at K=2, 16.11 GB at K=4. Memory at the default context: 8.1 GB resident (the mapped GGUF), 220 MB footprint; KV caches 36,864 bytes per token at K=2.
 
@@ -70,6 +71,7 @@ Server, time to the first token, a system message of 13,448 tokens with a user m
 - 25.00 s, 0.22 s, 0.22 s, 13,448 cached tokens in the second and third
 - before the message snapshots: 24.62 s, 24.44 s, 24.69 s
 - `llama-server`: 28.85 s, 0.19 s, 0.15 s
+- with the prompt kernels, a system message of 16,148 tokens (prompts of 16,168, 16,170 and 16,168 tokens), on battery: 26.94 s, 0.20 s, 0.19 s on BF16 and 27.55 s, 0.17 s, 0.16 s on NVFP4; 30.31 s and 29.92 s for the first prompt before
 
 Engine footprint with 9 snapshots after three opencode sessions and 19,000 tokens in the caches: 621 MB.
 
@@ -97,34 +99,47 @@ One pass after 400 tokens, best of 5, BF16 and NVFP4:
 - BF16: the embedding, 67 small matrices, norms, biases, the convolution, A_log and dt_bias. Vectors are widened to f32 at load into a 16 MB buffer, A_log as -exp(A_log).
 - Weight-only dequantization. Activations stay f32; the files hold no activation scales (`"activations": "bfloat16"` in `config.json`).
 
-Kernels in `lib/gpu.metal`: `mv8` and `mv4` for one token, `mb8` and `mb4` for blocks, picked per matrix by a 2-bit tag on the weight pointer; the BF16 kernels `mvb` and `mb` serve the BF16 matrices. The conditioning matrices are dequantized on the CPU at load.
+Kernels in `lib/gpu.metal`: `mv8` and `mv4` for one token, `mb8` and `mb4` for blocks of up to 32 rows, `mp8` and `mp4` for longer blocks, picked per matrix by a 2-bit tag on the weight pointer; the BF16 kernels `mvb`, `mb` and `mp` serve the BF16 matrices. The conditioning matrices are dequantized on the CPU at load.
 
 Checks:
 
-- `make nvfp4test`, part of `make check` when the shards are present: the engine against `tests/ref.c` on the same files at K=2 (fixtures in `tests/fixtures/nvfp4`, written by `make nvfp4ref`): cosine 1.000000 on 01, 02 and 03, largest logit difference 0.0036, 0.0029, 0.0051, same argmax, 32 of 32 greedy ids free-running and teacher-forced; blocks of 77 against one block, a restored snapshot and a snapshot restored under the caches of another prompt, largest logit difference 0; draft blocks with 0 to 12 rows kept, 4.6e-05 in the last kept row and 0 in the 2 tokens after it.
-- `make nvfp4quality`: NVFP4 against the BF16 llama.cpp logits at K=2 on 01 to 04 (23, 26, 210, 3166 tokens): cosine 0.977110, 0.984100, 0.957918, 0.980142, largest logit difference 3.90, 3.02, 4.16, 2.70, same argmax, 32 of 32 BF16 greedy ids teacher-forced on all four.
+- `make nvfp4test`, part of `make check` when the shards are present: the engine against `tests/ref.c` on the same files at K=2 (fixtures in `tests/fixtures/nvfp4`, written by `make nvfp4ref`): cosine 1.000000 on 01, 02 and 03, largest logit difference 0.0035, 0.0032, 0.0043, same argmax, 32 of 32 greedy ids free-running and teacher-forced; blocks of 77 against one block, a restored snapshot and a snapshot restored under the caches of another prompt, largest logit difference 0; draft blocks with 0 to 12 rows kept, 7.2e-05 in the last kept row and 0 in the 2 tokens after it.
+- `make nvfp4quality`: NVFP4 against the BF16 llama.cpp logits at K=2 on 01 to 04 (23, 26, 210, 3166 tokens): cosine 0.977111, 0.984098, 0.957948, 0.980137, largest logit difference 3.90, 3.02, 4.16, 2.70, same argmax, 32 of 32 BF16 greedy ids teacher-forced on all four.
 
-Numbers with the command of the Numbers section, both sets in one session, BF16 against NVFP4, best of 3:
+Numbers with the command of the Numbers section, both sets in one session, BF16 against NVFP4, best of 3, on battery:
 
-- K=2, 200 tokens: prefill 491.24 against 495.81 tok/s, decode 22.94 against 50.78 tok/s
-- K=2, 1901 tokens: prefill 582.75 against 587.19 tok/s, decode 22.87 against 50.09 tok/s
-- K=2, 3166 tokens: prefill 578.89 against 586.53 tok/s, decode 22.65 against 50.26 tok/s
-- K=1, 1901 tokens: prefill 851.70 against 862.60 tok/s, decode 32.20 against 71.51 tok/s
-- K=4, 1901 tokens, 30 s between runs: prefill 357.48 against 360.50 tok/s, decode 14.43 against 31.39 tok/s; BF16 prefill without the pauses 274.09 tok/s
+- K=2, 200 tokens: prefill 514.96 against 513.74 tok/s, decode 22.93 against 50.81 tok/s
+- K=2, 1901 tokens: prefill 661.47 against 646.95 tok/s, decode 22.73 against 50.65 tok/s
+- K=2, 3166 tokens: prefill 658.24 against 639.48 tok/s, decode 22.56 against 49.94 tok/s
+- K=2, 13,500 tokens, `-n 8`: prefill 623.61 against 609.74 tok/s
+- K=1, 1901 tokens: prefill 976.62 against 951.62 tok/s, decode 31.98 against 72.82 tok/s
+- K=4, 1901 tokens, 30 s between runs: prefill 403.48 against 394.05 tok/s, decode 14.31 against 31.67 tok/s
+- NVFP4 before the prompt kernels, K=2: prefill 492.26 / 588.28 / 585.78 tok/s at 200 / 1901 / 3166 tokens, 559.49 tok/s at 13,500
 
 Weights read per decoded token: 2.59 GB at K=1, 3.68 GB at K=2 (1.93 GB NVFP4, 1.68 GB MXFP8, 0.08 GB BF16), 5.87 GB at K=4; 185 GB/s at K=2 against 233 GB/s for BF16. Memory with the 1901-token prompt (`/usr/bin/time -l`): 3.62 GB resident and 193 MB footprint against 8.34 GB and 179 MB for BF16.
 
 ## Against llama.cpp
 
-Same session, each engine alone on the machine. llama.cpp is NVIDIA's Dory2 branch (`shan18/llama.cpp` c7a2009) with Metal on the same GGUF, `llama-server` with the options of the model card (flash attention, f16 cache, `dory2.num_loops=int:2`, `per_loop`), prompts sent as token ids, `n_predict` 64, temperature 0, best of 3:
+Same session, on battery in High Power mode, each engine alone on the machine. llama.cpp is NVIDIA's Dory2 branch (`shan18/llama.cpp` c7a2009) with Metal on the same GGUF, `llama-server` with the options of the model card (flash attention, f16 cache, `dory2.num_loops=int:2`, `per_loop`), prompts sent as token ids, `n_predict` 64, temperature 0, best of 3:
 
-- 200 tokens: prefill 486.78 against 403.0 tok/s, decode 22.08 against 20.99 tok/s
-- 1901 tokens: prefill 574.93 against 492.6 tok/s, decode 22.26 against 20.89 tok/s
-- 3166 tokens: prefill 573.11 against 494.1 tok/s, decode 22.15 against 20.71 tok/s
+- 200 tokens: prefill 516.99 against 405.8 tok/s, decode 22.92 against 21.15 tok/s
+- 1901 tokens: prefill 660.27 against 495.1 tok/s, decode 22.83 against 21.05 tok/s
+- 3166 tokens: prefill 654.93 against 496.6 tok/s, decode 22.68 against 20.89 tok/s
 
 ## Profile
 
 Low Power mode, prompt of 1901 tokens at K=2: matrix products take about 91 % of the time (MLP 48.6 %, GDP projections 30.1 %, GDP output 6.3 %, attention 4.3 %, adapters 2.1 %), the delta rule 3.9 %. Single-token decode: the matrix kernels read at 236 to 250 GB/s; lm_head 3.2 ms per 805 MB.
+
+High Power mode on battery, prompt of 1901 tokens at K=2, BF16, 2923.59 ms with one command buffer per stage: matrix products 89.3 % (MLP 46.5 %, GDP projections 29.6 %, GDP output 6.3 %, attention projections 4.4 %, adapters 2.4 %), the delta rule 4.4 %, convolution 2.1 %, norms 1.6 %, attention 1.1 %, seams 0.5 %, empty commits 0.4 %.
+
+Matrix kernels in TFLOP/s, 2 x rows x inputs x tokens over the time, 1901 tokens, before and after the prompt kernels:
+
+- a loop of `simdgroup_multiply_accumulate` on registers only, 1 to 16 accumulators of 8x8 per simdgroup: 7.65 to 7.84; 32 accumulators: 0.36; a loop of float4 `fma`: 4.48
+- one dispatch alone, `mb` and `mp` (BF16): 3072 to 12288 inputs to rows 6.40 and 6.93, 12288 to 3072 6.19 and 6.86, 3072 to 9216 6.38 and 6.92, 3072 to 3072 6.35 and 6.88, 3072 to 512 / 288 / 96 6.07 / 5.13 / 3.65 and 6.51 / 5.85 / 4.60
+- `mb8` and `mp8` (MXFP8), the same shapes: 5.81 and 6.44, 5.74 and 6.38, 5.81 and 6.42, 5.78 and 6.37, 5.59 / 4.67 / 3.29 and 6.04 / 5.42 / 4.23
+- `mb4` and `mp4` (NVFP4): 6.21 and 6.65, 6.17 and 6.64, 6.20 and 6.65, 6.16 and 6.60, 5.93 / 4.99 / 3.55 and 6.25 / 5.61 / 4.41
+- per stage of the engine profile with its commit, BF16: MLP up 5.98 and 6.84, MLP down 5.90 and 6.68, GDP projections 5.88 and 6.75, GDP output 5.81 and 6.60, attention q, k, v 5.92 and 6.70, attention o 5.79 and 6.52; NVFP4 set: 6.00 and 6.58, 6.05 and 6.53, 5.99 and 6.54, 5.68 and 6.27
+- `mb` with parts removed (timing only), 3072 to 12288, ms per dispatch: whole 22.6; without the threadgroup stores 21.7; without the device loads too 20.1; without the barriers too 20.0; without the tile loads too 18.9
 
 ## Measurements
 
@@ -135,6 +150,20 @@ Low Power mode, K=2, 1901 tokens unless noted.
 - Kept: single-token attention reads each key once per group of 3 query heads (`as3` with `aj`), 64-key chunks in parallel: decode 16.44 to 17.34 tok/s, 0.467 to 0.190 ms per layer.
 - Kept: BF16 weight tiles in `mb` (`simdgroup_bfloat8x8`) and no matrix work for simdgroups past the end of a block: prefill 338.0 to 346.5 tok/s.
 - Rejected: single-token attention through `attn`, 0.52 against 0.43 ms; `mb` with 128x64 tiles, 263.7 against 300.7 tok/s; a per-simdgroup loop count, 130 tok/s; transposed loads, +7 % time; 64-wide chunks, +11 %; half activations, 4 to 7 % faster and not exact; `mvb` with 8 rows per simdgroup, 16.6 against 16.9 to 17.4 tok/s; no barriers between stages (timing only), 18.1 against 17.8 tok/s.
+
+High Power mode on battery, K=2, prompt kernels. TFLOP/s for one dispatch of 3072 inputs to 12288 rows over 1901 tokens, BF16 unless noted; prefill at 1901 tokens unless noted.
+
+- Kept: `mp`, `mp8`, `mp4` for blocks of more than 32 rows: threadgroups of 64 threads over 32 rows and 48 tokens, the weights staged as bfloat for both simdgroups, 24 tokens and 12 accumulators per simdgroup, activations read from the device buffer into the tile registers, weight tiles read as bfloat pairs. Output equal to `mb`, `mb8`, `mb4` bit for bit. 6.40 to 6.93 (BF16), 5.81 to 6.44 (MXFP8), 6.21 to 6.65 (NVFP4).
+- Kept: MLP down (12288 inputs) as two passes of 6144 inputs with a barrier between them, in every block kernel. 12288 to 3072: one pass of `mp` 5.20, of `mb` 6.19, two passes of `mp` 6.86; MXFP8 5.53, 5.74, 6.38; NVFP4 6.47, 6.17, 6.64. BF16 cosine against llama.cpp 0.999982, 0.999991, 0.999991, 0.999994 before and after; NVFP4 largest logit difference against `tests/ref.c` 0.0036, 0.0029, 0.0051 to 0.0035, 0.0032, 0.0043. Prefill with both changes 579.82 to 647.09 tok/s (BF16), 588.28 to 636.79 (NVFP4).
+- Kept: `mb`, `mb8`, `mb4` for blocks of up to 32 rows: the repetitive prompt of `tests/draft_test.mjs` 200.0 to 202.5 tok/s with them, 185.0 to 186.0 with `mp` for every block.
+- Kept: the last layer runs for the last row only, and not at all in a block without logits: prefill 647.09 to 665.64 tok/s at 1901 tokens, 650.40 to 661.40 at 3166.
+- Kept: 48 tokens per threadgroup, 64 before: prefill 504.01 to 525.59 tok/s at 200 tokens and 667.29 to 665.45 at 1901 (BF16), 495.74 to 517.91 and 651.02 to 646.32 (NVFP4).
+- Rejected: weights and activations both read from the device buffers, no threadgroup memory, 24 tokens by 32 rows per simdgroup (BF16, not built into the engine): 7.06 for 3072 inputs, 4.75 for 12288; 32 by 32: 6.86 and 4.64; the transposed product with 16 by 32: 6.43 and 2.90.
+- Rejected: NVFP4 and MXFP8 dequantized per thread into the tile registers: 4.44 against 6.21, 4.93 against 5.81.
+- Rejected: 16 accumulators per simdgroup in `mb` with 64 by 64 tiles, 5.94 against 6.42; threadgroups of 256 and 512 threads over one weight tile, 5.80 and 4.21; two threadgroup tiles and one barrier per 32 inputs, 5.50; activations staged in a threadgroup of 64 threads, 5.31; weights stored as bfloat4 rows, 6.76, and with the transposed product, 6.81, against 6.97.
+- Rejected: 18 accumulators per simdgroup, 0.39; 16 with the transposed product and 12 row pointers, 0.65.
+- Rejected: one commit per 4 layers, one per layer before: 668.30 against 665.45 tok/s (BF16), 648.86 against 646.41 (NVFP4).
+- Rejected, not built: one dispatch for the six GDP projections; the dispatches of 96 and 288 rows take 0.24 and 0.58 ms of 25.5 ms per layer.
 
 High Power mode, K=2, BF16, server.
 
@@ -162,7 +191,8 @@ High Power mode, K=2, NVFP4 set, decode on fixture 01 unless noted.
 
 - NVFP4 set: weight-only dequantization with f32 activations; `config.json` marks execution `requires_per_matrix_serving_qualification`.
 - NVFP4 set: the embedding has to be BF16 and every tensor 4-byte aligned in its shard; other files are rejected at load.
-- The llama.cpp comparison and the opencode task ran on BF16 only.
+- The llama.cpp comparison ran on BF16 only and before the prompt kernels; the opencode task on NVFP4 is one first session.
+- The prompt-kernel numbers are on battery in High Power mode; the first 200 tokens of a prompt gain 3 %, 1901 tokens 14 %.
 - Per-loop KV caching only; last-loop caching and loop drafts (K=1 drafts verified at K=2) are not implemented.
 - Drafts come from earlier tokens of the same sequence only. A draft block costs 1.7 to 2.1 single tokens on BF16 and 3.1 to 4.4 on NVFP4; the draft length is fixed, not adapted to the accepted run.
 - The file rewrite and prose numbers are one run each; `llama-server` ran the BF16 GGUF only. With `enable_thinking` false and the request worded "Return this file with the function uni renamed to uniform" the model returned the file unchanged, with and without drafts (BF16).

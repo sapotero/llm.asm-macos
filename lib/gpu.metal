@@ -1148,7 +1148,8 @@ kernel void mv256(device const uint2 *W [[buffer(0)]], device const half2 *C [[b
 }
 
 struct MB {
-    uint rows, in_dim, xs, os, nb, flags;
+    uint rows, in_dim, xs, os, nb, flags, ws;
+    float s2;
 };
 
 static inline float2 mb_out(float2 v, device const float *G, device const float2 *o, uint c, uint flags) {
@@ -1164,7 +1165,7 @@ kernel void mb(device const ushort4 *W [[buffer(0)]], device const float *G [[bu
     threadgroup bfloat wt[32 * LD];
     threadgroup float xt[BN * MK];
     uint r0 = tg.x * BM, n0 = tg.y * BN, wr = t / 2, wh = t % 2, xi = t / 4, xq = t % 4;
-    device const ushort4 *wp = W + ulong(min(r0 + wr, p.rows - 1)) * (p.in_dim / 4) + wh * 4;
+    device const ushort4 *wp = W + ulong(min(r0 + wr, p.rows - 1)) * (p.ws / 4) + wh * 4;
     device const float4 *xp = (device const float4 *)(X + ulong(min(n0 + xi, p.nb - 1)) * p.xs) + xq * 2;
     threadgroup bfloat *wd = wt + wh * 16 * LD + wr;
     threadgroup float4 *xd = (threadgroup float4 *)(xt + xi * MK + xq * 8);
@@ -1370,11 +1371,6 @@ kernel void se(device float *A [[buffer(0)]], device const float *B [[buffer(1)]
         A[i] = b + precise::divide(V2[d], 1.0f + precise::exp(-(C[i] + V1[d]))) * (E[i] - b);
 }
 
-struct QB {
-    uint rows, in_dim, xs, os, nb, flags;
-    float s2;
-};
-
 static inline float4 e4m3(uint u) {
     uint4 b = uint4(u << 20, u << 12, u << 4, u >> 4);
     float4 v = select(as_type<float4>((b & 0x07f00000) + 0x3C000000), float4(b >> 20 & 7) * 0x1p-9f, (b & 0x07800000) == 0);
@@ -1393,12 +1389,12 @@ static inline float4 e2m1(uint u) { return float4(e2m1_pairs[u & 255], e2m1_pair
 
 template <uint F>
 static inline void mbq(threadgroup bfloat *wt, threadgroup float *xt, device const uint *W, device const uchar *S, device const float *G,
-                       device const float *X, device float *O, constant QB &p, uint2 tg, uint t, uint sg, uint lane) {
+                       device const float *X, device float *O, constant MB &p, uint2 tg, uint t, uint sg, uint lane) {
     constexpr uint NI = BN / 16;
     uint r0 = tg.x * BM, n0 = tg.y * BN, wr = t / 2, wh = t % 2, xi = t / 4, xq = t % 4;
     ulong row = min(r0 + wr, p.rows - 1);
-    device const uint *wp = W + row * (p.in_dim / (F * 4)) + wh * (4 / F);
-    device const uchar *sp = S + row * (p.in_dim / (32 / F)) + wh * (F - 1);
+    device const uint *wp = W + row * (p.ws / (F * 4)) + wh * (4 / F);
+    device const uchar *sp = S + row * (p.ws / (32 / F)) + wh * (F - 1);
     device const float4 *xp = (device const float4 *)(X + ulong(min(n0 + xi, p.nb - 1)) * p.xs) + xq * 2;
     threadgroup bfloat *wd = wt + wh * 16 * LD + wr;
     threadgroup float4 *xd = (threadgroup float4 *)(xt + xi * MK + xq * 8);
@@ -1444,9 +1440,73 @@ static inline void mbq(threadgroup bfloat *wt, threadgroup float *xt, device con
     }
 }
 
+#define BP 48
+
+template <uint F>
+static inline void mpk(threadgroup bfloat *wt, device const uchar *W, device const uchar *S, device const float *G, device const float *X,
+                       device float *O, constant MB &p, uint2 tg, uint t, uint sg, uint lane) {
+    constexpr uint NI = BP / 16;
+    uint r0 = tg.x * 32, n0 = tg.y * BP + sg * (BP / 2), wr = t / 2, wh = t % 2, qd = lane / 4;
+    uint fm = (qd & 4) + (lane / 2) % 4, fn = (qd & 2) * 2 + lane % 2 * 2;
+    ulong row = min(r0 + wr, p.rows - 1);
+    device const uchar *wp = W + row * (p.ws * 2 >> F) + wh * (32 >> F);
+    device const uchar *sp = S + row * (p.ws * F / 32) + wh * (F / 2);
+    threadgroup bfloat *wd = wt + wh * 16 * LD + wr;
+    bool live = n0 < p.nb;
+    device const float *xp[NI];
+    simdgroup_float8x8 pm[NI][4];
+    for (uint i = 0; i < NI; i++) {
+        xp[i] = X + ulong(min(n0 + i * 8 + fm, p.nb - 1)) * p.xs + fn;
+        for (uint j = 0; j < 4; j++) pm[i][j] = make_filled_simdgroup_matrix<float, 8, 8>(0.0f);
+    }
+    for (uint g = 0; g < p.in_dim / 32; g++) {
+        bfloat4 w[4];
+        if (F == 0) {
+            for (uint k = 0; k < 4; k++) w[k] = as_type<bfloat4>(((device const ushort4 *)wp)[g * 8 + k]);
+        } else if (F == 1) {
+            float sc = as_type<float>(uint(sp[g]) << 23);
+            for (uint k = 0; k < 4; k++) w[k] = bfloat4(e4m3(((device const uint *)wp)[g * 8 + k]) * sc);
+        } else {
+            float sc = e4m3(uint(sp[g * 2])).x;
+            uint a = ((device const uint *)wp)[g * 4], b = ((device const uint *)wp)[g * 4 + 1];
+            w[0] = bfloat4(e2m1(a) * sc), w[1] = bfloat4(e2m1(a >> 16) * sc), w[2] = bfloat4(e2m1(b) * sc), w[3] = bfloat4(e2m1(b >> 16) * sc);
+        }
+        for (uint k = 0; k < 4; k++)
+            for (uint c = 0; c < 4; c++) wd[(k * 4 + c) * LD] = w[k][c];
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        for (uint k = 0; live && k < 32; k += 8) {
+            simdgroup_bfloat8x8 mw[4];
+            for (uint j = 0; j < 4; j++)
+                reinterpret_cast<thread bfloat2 &>(mw[j].thread_elements()) = *(threadgroup bfloat2 *)(wt + (k + fm) * LD + j * 8 + fn);
+            for (uint i = 0; i < NI; i++) {
+                simdgroup_float8x8 mx;
+                te(mx) = *(device const float2 *)(xp[i] + g * 32 + k);
+                for (uint j = 0; j < 4; j++) simdgroup_multiply_accumulate(pm[i][j], mx, mw[j], pm[i][j]);
+            }
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+    }
+    for (uint i = 0; i < NI; i++) {
+        uint n = n0 + i * 8 + fm;
+        for (uint j = 0; j < 4; j++) {
+            uint c = r0 + j * 8 + fn;
+            if (n >= p.nb || c >= p.rows) continue;
+            device float2 *o = (device float2 *)(O + ulong(n) * p.os + c);
+            *o = mb_out(F == 2 ? te(pm[i][j]) * (p.s2 * 0.5f) : te(pm[i][j]), G, o, c, p.flags);
+        }
+    }
+}
+
+kernel void mp(device const uchar *W [[buffer(0)]], device const float *G [[buffer(1)]], device const float *X [[buffer(2)]],
+               device float *O [[buffer(3)]], constant MB &p [[buffer(4)]], uint2 tg [[threadgroup_position_in_grid]],
+               uint t [[thread_index_in_threadgroup]], uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
+    threadgroup bfloat wt[32 * LD];
+    mpk<0>(wt, W, W, G, X, O, p, tg, t, sg, lane);
+}
+
 template <uint F>
 static inline void mvq(device const uint *W, device const uchar *S, device const float *G, device const float4 *X, device float *O,
-                       constant QB &p, uint tg, uint sg, uint lane) {
+                       constant MB &p, uint tg, uint sg, uint lane) {
     uint r0 = (tg * 2 + sg) * 4, n = p.in_dim / 16;
     if (r0 >= p.rows) return;
     device const uint *w[4];
@@ -1484,9 +1544,9 @@ static inline void mvq(device const uint *W, device const uchar *S, device const
     }
 }
 
-#define QUANT(F, MBQ, MVQ) \
+#define QUANT(F, MBQ, MVQ, MPQ) \
     kernel void MBQ(device const uint *W [[buffer(0)]], device const uchar *S [[buffer(1)]], device const float *G [[buffer(2)]], \
-                    device const float *X [[buffer(3)]], device float *O [[buffer(4)]], constant QB &p [[buffer(5)]], \
+                    device const float *X [[buffer(3)]], device float *O [[buffer(4)]], constant MB &p [[buffer(5)]], \
                     uint2 tg [[threadgroup_position_in_grid]], uint t [[thread_index_in_threadgroup]], \
                     uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) { \
         threadgroup bfloat wt[32 * LD]; \
@@ -1494,11 +1554,18 @@ static inline void mvq(device const uint *W, device const uchar *S, device const
         mbq<F>(wt, xt, W, S, G, X, O, p, tg, t, sg, lane); \
     } \
     kernel void MVQ(device const uint *W [[buffer(0)]], device const uchar *S [[buffer(1)]], device const float *G [[buffer(2)]], \
-                    device const float4 *X [[buffer(3)]], device float *O [[buffer(4)]], constant QB &p [[buffer(5)]], \
+                    device const float4 *X [[buffer(3)]], device float *O [[buffer(4)]], constant MB &p [[buffer(5)]], \
                     uint tg [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]], \
                     uint lane [[thread_index_in_simdgroup]]) { \
         mvq<F>(W, S, G, X, O, p, tg, sg, lane); \
+    } \
+    kernel void MPQ(device const uchar *W [[buffer(0)]], device const uchar *S [[buffer(1)]], device const float *G [[buffer(2)]], \
+                    device const float *X [[buffer(3)]], device float *O [[buffer(4)]], constant MB &p [[buffer(5)]], \
+                    uint2 tg [[threadgroup_position_in_grid]], uint t [[thread_index_in_threadgroup]], \
+                    uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) { \
+        threadgroup bfloat wt[32 * LD]; \
+        mpk<F>(wt, W, S, G, X, O, p, tg, t, sg, lane); \
     }
 
-QUANT(1, mb8, mv8)
-QUANT(2, mb4, mv4)
+QUANT(1, mb8, mv8, mp8)
+QUANT(2, mb4, mv4, mp4)

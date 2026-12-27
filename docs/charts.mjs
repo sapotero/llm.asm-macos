@@ -42,8 +42,8 @@ const charts = {
     ref: 'llama.cpp',
     rows: ['200-token prompt', '1901-token prompt', '3166-token prompt'],
     panels: [
-      { title: 'Decode, tok/s', note: 'higher is better', data: [['22.08', '20.99'], ['22.26', '20.89'], ['22.15', '20.71']] },
-      { title: 'Prompt processing, tok/s', note: 'higher is better', data: [['486.78', '403.0'], ['574.93', '492.6'], ['573.11', '494.1']] },
+      { title: 'Decode, tok/s', note: 'higher is better', data: [['22.92', '21.15'], ['22.83', '21.05'], ['22.68', '20.89']] },
+      { title: 'Prompt processing, tok/s', note: 'higher is better', data: [['516.99', '405.8'], ['660.27', '495.1'], ['654.93', '496.6']] },
     ],
   },
   whisper: {

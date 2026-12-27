@@ -8,6 +8,7 @@
 #define MB_SCALE 1
 #define MB_RELU2 2
 #define MB_ADD 4
+#define MM_PROMPT 4
 #define SE_SUM 0
 #define SE_MIX 1
 #define SE_UPDATE 2
@@ -38,7 +39,7 @@
 #define STASH_BYTES (MAX_GDP_VLAYERS * STASH_LAYER)
 #define DRAFT_BYTES (DRAFT_ROWS * VOCAB * 4 + STASH_BYTES + 2 * SLIDE_REGION)
 
-#if HEAD_DIM * 2 != 1 << KV_SLOT_SHIFT || GB_BUFS * 8 != GB_ON || N_KV_HEADS != 8 || SPLIT_SUMS + N_HEADS * SPLIT_MAX * 8 > MLP_DIM * 4 * GPU_MAX_BLOCK
+#if HEAD_DIM * 2 != 1 << KV_SLOT_SHIFT || GB_BUFS * 8 != GB_ON || N_KV_HEADS != 8 || QW_FP8 != 1 || QW_FP4 != 2 || QW_TAG >= MM_PROMPT || SPLIT_SUMS + N_HEADS * SPLIT_MAX * 8 > MLP_DIM * 4 * GPU_MAX_BLOCK
 #error "cache slot size or block buffer count do not match model.S"
 #endif
 
@@ -198,10 +199,21 @@ gb_mm_cols:
     stp     w4, w5, [x1]
     stp     w6, w7, [x1, #8]
     stp     w11, w8, [x1, #16]
+    str     w5, [x1, #24]
     ands    x12, x0, #QW_TAG
     b.ne    Lmm_quant
     stp     x0, x10, [x9]
     stp     x2, x3, [x9, #16]
+    b       Lmm_grid
+Lmm_quant:
+    bic     x0, x0, #QW_TAG
+    ldp     x13, x14, [x0, #QW_W]
+    ldr     w15, [x0, #QW_SCALE2]
+    str     w15, [x1, #28]
+    stp     x13, x14, [x9]
+    stp     x10, x2, [x9, #16]
+    str     x3, [x9, #32]
+Lmm_grid:
     mov     x0, x9
     cmp     x11, #1
     b.eq    Lmm_one
@@ -209,39 +221,85 @@ gb_mm_cols:
     lsr     x2, x2, #6
     add     x3, x11, #31
     lsr     x3, x3, #5
-    b       _gpu_matmul_bf16
-Lmm_one:
-    add     x2, x4, #7
-    lsr     x2, x2, #3
-    b       _gpu_matvec_bf16
-Lmm_quant:
-    bic     x0, x0, #QW_TAG
-    ldp     x13, x14, [x0, #QW_W]
-    ldr     w15, [x0, #QW_SCALE2]
-    str     w15, [x1, #24]
-    stp     x13, x14, [x9]
-    stp     x10, x2, [x9, #16]
-    str     x3, [x9, #32]
-    mov     x0, x9
-    cmp     x11, #1
-    b.eq    Lmm_quant_one
-    add     x2, x4, #63
-    lsr     x2, x2, #6
-    add     x3, x11, #31
-    lsr     x3, x3, #5
+    cmp     x11, #DRAFT_ROWS
+    b.ls    Lmm_passes
+    add     x2, x4, #31
+    lsr     x2, x2, #5
+    add     x3, x11, #47
+    mov     x13, #48
+    udiv    x3, x3, x13
+    orr     x12, x12, #MM_PROMPT
+Lmm_passes:
+    and     w13, w8, #(MB_ADD | MB_RELU2)
+    cmp     w13, #MB_ADD
+    mov     w13, #(MLP_DIM / 2)
+    ccmp    w5, w13, #0, eq
+    b.hi    Lmm_halves
+Lmm_block:
+    tbnz    x12, #2, Lmm_prompt
+    cbz     x12, Lmm_bf16
     cmp     x12, #QW_FP8
     b.ne    Lmm_fp4
     b       _gpu_matmul_fp8
-Lmm_quant_one:
+Lmm_bf16:
+    b       _gpu_matmul_bf16
+Lmm_fp4:
+    b       _gpu_matmul_fp4
+Lmm_prompt:
+    tbnz    x12, #0, Lmm_fp8_prompt
+    tbnz    x12, #1, Lmm_fp4_prompt
+    b       _gpu_matmul_bf16_prompt
+Lmm_fp8_prompt:
+    b       _gpu_matmul_fp8_prompt
+Lmm_fp4_prompt:
+    b       _gpu_matmul_fp4_prompt
+Lmm_one:
     add     x2, x4, #7
     lsr     x2, x2, #3
+    cbz     x12, Lmm_bf16_one
     cmp     x12, #QW_FP8
     b.ne    Lmm_fp4_one
     b       _gpu_matvec_fp8
-Lmm_fp4:
-    b       _gpu_matmul_fp4
+Lmm_bf16_one:
+    b       _gpu_matvec_bf16
 Lmm_fp4_one:
     b       _gpu_matvec_fp4
+Lmm_halves:
+    stp     x29, x30, [sp, #-48]!
+    mov     x29, sp
+    stp     x2, x3, [sp, #16]
+    stp     x5, x12, [sp, #32]
+    lsr     w8, w5, #1
+    str     w8, [x1, #4]
+    bl      Lmm_block
+    cbnz    w0, Lmm_halves_ret
+    bl      _gpu_barrier
+    ldp     x5, x12, [sp, #32]
+    add     x0, x19, #GB_ARG
+    add     x1, x19, #GB_PAR
+    and     x15, x12, #QW_TAG
+    ldr     x9, [x0]
+    lsr     x13, x5, x15
+    add     x9, x9, x13
+    str     x9, [x0]
+    add     x14, x0, #16
+    cbz     x15, Lmm_halves_x
+    ldr     x9, [x0, #8]
+    mov     x13, #7
+    sub     x13, x13, x15
+    lsr     x13, x5, x13
+    add     x9, x9, x13
+    str     x9, [x0, #8]
+    add     x14, x0, #24
+Lmm_halves_x:
+    ldr     x9, [x14]
+    add     x9, x9, x5, lsl #1
+    str     x9, [x14]
+    ldp     x2, x3, [sp, #16]
+    bl      Lmm_block
+Lmm_halves_ret:
+    ldp     x29, x30, [sp], #48
+    ret
 
     .p2align 4
 gb_gn:
@@ -622,6 +680,25 @@ Llayer:
     ldr     x24, [x20, #VR_LR]
     ldr     x8, [x20, #VR_RES]
     ldr     x25, [x19, x8]
+    cmp     x21, #1
+    b.ne    Lrows
+    ldr     x8, [x20, #VR_KIND]
+    cmp     x8, #CH_STAR
+    b.eq    Lrows
+    cmp     x8, #CH_M
+    b.eq    Lrows
+    ldp     x8, x9, [x20, #VR_ENTER]
+    orr     x8, x8, x9
+    cbnz    x8, Lrows
+    ldr     x8, [x19, #GB_WANT]
+    cbz     x8, Lcommit
+    cmp     x8, #1
+    b.ne    Lrows
+    sub     x8, x22, #1
+    mov32   x9, DIM * 4
+    madd    x25, x8, x9, x25
+    mov     x22, #1
+Lrows:
     ldr     x26, [x20, #VR_ENTER]
     cbz     x26, Lnorm
     bl      seam_enter
@@ -743,6 +820,7 @@ Lcommit_layer:
 Lnext:
     subs    x21, x21, #1
     b.ne    Llayer
+    ldr     x22, [x19, #GB_N]
 
     ldr     x8, [x19, #GB_WANT]
     cbz     x8, Lcommit
