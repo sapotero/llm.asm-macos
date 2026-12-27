@@ -1268,46 +1268,49 @@ struct CV {
     uint n, xs;
 };
 
-kernel void cv(device float *X [[buffer(0)]], device const float4 *W [[buffer(1)]], device float *S [[buffer(2)]],
-               device float *Z [[buffer(3)]], device float *AB [[buffer(4)]], device const float *AD [[buffer(5)]],
-               device const float *DT [[buffer(6)]], constant CV &p [[buffer(7)]], uint c [[thread_position_in_grid]]) {
+kernel void cv(device const float *X [[buffer(0)]], device const float4 *W [[buffer(1)]], device const float *S [[buffer(2)]],
+               device float *XO [[buffer(3)]], device float *SO [[buffer(4)]], device float *Z [[buffer(5)]],
+               device const float *AB [[buffer(6)]], device const float *AD [[buffer(7)]], device const float *DT [[buffer(8)]],
+               device float *ABO [[buffer(9)]], constant CV &p [[buffer(10)]], uint c [[thread_position_in_grid]]) {
     if (c >= DM * DVD) return;
     float4 w = W[c];
     float3 s = float3(S[c * 3], S[c * 3 + 1], S[c * 3 + 2]);
     uint g = c - DVD;
     float ad = AD[g % DH], dt = DT[g % DH];
     for (uint t = 0, n = min(p.n, uint(SEQ_MAX)); t < n; t++) {
-        device float *x = X + ulong(t) * p.xs + c, *z = Z + ulong(t) * DVD + c, *ab = AB + ulong(t) * DAB + g;
-        float xv = *x;
-        *x = silu1(dot(w.xyz, s) + w.w * xv);
+        device float *z = Z + ulong(t) * DVD + c;
+        ulong ai = ulong(t) * DAB + g;
+        float xv = X[ulong(t) * p.xs + c];
+        XO[ulong(t) * p.xs + c] = silu1(dot(w.xyz, s) + w.w * xv);
         s = float3(s.yz, xv);
         if (c < DVD)
             *z = silu1(*z);
         else if (g < DH) {
-            float a = *ab + dt;
-            *ab = precise::exp((a > 20.0f ? a : precise::log(1.0f + precise::exp(a))) * ad);
+            float a = AB[ai] + dt;
+            ABO[ai] = precise::exp((a > 20.0f ? a : precise::log(1.0f + precise::exp(a))) * ad);
         } else if (g < DAB)
-            *ab = precise::divide(1.0f, 1.0f + precise::exp(-*ab));
+            ABO[ai] = precise::divide(1.0f, 1.0f + precise::exp(-AB[ai]));
     }
-    S[c * 3] = s.x, S[c * 3 + 1] = s.y, S[c * 3 + 2] = s.z;
+    SO[c * 3] = s.x, SO[c * 3 + 1] = s.y, SO[c * 3 + 2] = s.z;
 }
 
-kernel void ck(device float *X [[buffer(0)]], device const float4 *W [[buffer(1)]], device float *S [[buffer(2)]],
-               constant CV &p [[buffer(3)]], uint i [[thread_position_in_grid]]) {
+kernel void ck(device const float *X [[buffer(0)]], device const float4 *W [[buffer(1)]], device const float *S [[buffer(2)]],
+               device float *XO [[buffer(3)]], device float *SO [[buffer(4)]], constant CV &p [[buffer(5)]],
+               uint i [[thread_position_in_grid]]) {
     if (i >= (DM + 1) * DKD / 2) return;
     uint c = DM * DVD + i / 32 * DK + i % 32;
     float4 w0 = W[c], w1 = W[c + 32];
     float3 s0 = float3(S[c * 3], S[c * 3 + 1], S[c * 3 + 2]), s1 = float3(S[c * 3 + 96], S[c * 3 + 97], S[c * 3 + 98]);
     for (uint t = 0, n = min(p.n, uint(SEQ_MAX)); t < n; t++) {
-        device float *x = X + ulong(t) * p.xs + c;
-        float2 xv = float2(x[0], x[32]);
+        ulong x = ulong(t) * p.xs + c;
+        float2 xv = float2(X[x], X[x + 32]);
         float2 y = float2(silu1(dot(w0.xyz, s0) + w0.w * xv.x), silu1(dot(w1.xyz, s1) + w1.w * xv.y));
         s0 = float3(s0.yz, xv.x), s1 = float3(s1.yz, xv.y);
         y *= precise::divide(1.0f, precise::sqrt(simd_sum(dot(y, y)) + 1e-6f));
-        x[0] = y.x, x[32] = y.y;
+        XO[x] = y.x, XO[x + 32] = y.y;
     }
-    S[c * 3] = s0.x, S[c * 3 + 1] = s0.y, S[c * 3 + 2] = s0.z;
-    S[c * 3 + 96] = s1.x, S[c * 3 + 97] = s1.y, S[c * 3 + 98] = s1.z;
+    SO[c * 3] = s0.x, SO[c * 3 + 1] = s0.y, SO[c * 3 + 2] = s0.z;
+    SO[c * 3 + 96] = s1.x, SO[c * 3 + 97] = s1.y, SO[c * 3 + 98] = s1.z;
 }
 
 struct GD {
@@ -1326,11 +1329,12 @@ static inline float gdot(thread float4 *s, device const float4 *k) {
 }
 
 kernel void gd(device const float *M [[buffer(0)]], device const float *Z [[buffer(1)]], device const float *AB [[buffer(2)]],
-               device float *S [[buffer(3)]], device float *O [[buffer(4)]], constant GD &p [[buffer(5)]],
-               uint id [[thread_position_in_grid]]) {
+               device const float *S [[buffer(3)]], device float *O [[buffer(4)]], device float *SO [[buffer(5)]],
+               constant GD &p [[buffer(6)]], uint id [[thread_position_in_grid]]) {
     if (id >= DVD * DP) return;
     uint i = id / DP, h = i / DV, e = id % DP * (DK / DP);
-    device float4 *sp = (device float4 *)(S + i * DK + e);
+    device const float4 *sp = (device const float4 *)(S + i * DK + e);
+    device float4 *so = (device float4 *)(SO + i * DK + e);
     float4 s[DE];
     for (uint d = 0; d < DE; d++) s[d] = sp[d];
     for (uint t = 0, n = min(p.n, uint(SEQ_MAX)); t < n; t++) {
@@ -1345,7 +1349,7 @@ kernel void gd(device const float *M [[buffer(0)]], device const float *Z [[buff
         float u = gdot(s, k);
         if (e == 0) O[ulong(t) * DVD + i] = u * precise::divide(1.0f, precise::sqrt(float(DK))) * Z[ulong(t) * DVD + i];
     }
-    for (uint d = 0; d < DE; d++) sp[d] = s[d];
+    for (uint d = 0; d < DE; d++) so[d] = s[d];
 }
 
 struct SE {

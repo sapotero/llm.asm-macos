@@ -16,6 +16,7 @@
 #define SPLIT 77
 #define SPLIT_TOL 0.05
 #define SHARED 100
+#define DRAFT 12
 
 extern unsigned char g_ctx[];
 int model_load(const char *dir, long ctx, long threads);
@@ -23,6 +24,7 @@ int pool_init(long threads);
 int model_gpu_init(void);
 long model_block_len(long remaining);
 int model_forward_block(const int *tokens, long n, long pos, long want);
+float *model_block_logits(void);
 
 static void *slot(long off) { void *p; memcpy(&p, g_ctx + off, 8); return p; }
 static float *logits(void) { return slot(CTX_LOGITS); }
@@ -111,7 +113,35 @@ static int fixture(const char *fix, const char *nn) {
     return !getenv("REPORT") && !(cosine >= MIN_COS && a == b && free_run == GREEDY && forced == GREEDY);
 }
 
+static void restore(const char *snap) {
+    memcpy(slot(CTX_K_SLIDE), snap, SLIDE_REGION);
+    memcpy(slot(CTX_V_SLIDE), snap + SLIDE_REGION, SLIDE_REGION);
+}
+
+static double draft(const int *want, long n, const char *snap, long blocks, long keep, double *rows) {
+    static float row[VOCAB], next[2][VOCAB];
+    const int *tail = want + GREEDY - 2;
+    long at = n + (blocks - 1) * DRAFT + keep;
+    restore(snap);
+    for (long b = 0; b < blocks; b++) model_forward_block(want + b * DRAFT, DRAFT, n + b * DRAFT, 2);
+    if (keep) memcpy(row, model_block_logits() + (keep - 1) * VOCAB, sizeof row);
+    for (long i = 0; i < 2; i++) {
+        model_forward_block(tail + i, 1, at + i, 1);
+        memcpy(next[i], logits(), sizeof next[i]);
+    }
+    restore(snap);
+    double d = 0;
+    if (at > n) model_forward_block(want, at - n, n, 1);
+    if (keep) *rows = fmax(*rows, maxdiff(row, logits()));
+    for (long i = 0; i < 2; i++) {
+        model_forward_block(tail + i, 1, at + i, 1);
+        d = fmax(d, maxdiff(next[i], logits()));
+    }
+    return d;
+}
+
 static int state(const char *fix) {
+
     static int ids[MAX_IDS], want[MAX_IDS], other[SHARED + GREEDY];
     static float whole[VOCAB], step[REPLAY][VOCAB];
     long n = read_ids(fix, "03", "ids", ids);
@@ -129,15 +159,16 @@ static int state(const char *fix) {
         model_forward_block(&want[i], 1, n + i, 1);
         memcpy(step[i], logits(), sizeof step[i]);
     }
-    memcpy(slot(CTX_K_SLIDE), snap, SLIDE_REGION);
-    memcpy(slot(CTX_V_SLIDE), snap + SLIDE_REGION, SLIDE_REGION);
-    memset(logits(), 0, sizeof whole);
-    model_forward_block(&ids[n - 1], 1, n - 1, 1);
+    restore(snap);
+    memset(logits(), 0, sizeof whole);    model_forward_block(&ids[n - 1], 1, n - 1, 1);
     double again = maxdiff(whole, logits());
     for (long i = 0; i < REPLAY; i++) {
         model_forward_block(&want[i], 1, n + i, 1);
         again = fmax(again, maxdiff(step[i], logits()));
     }
+    double drafts = 0, rows = 0;
+    for (long keep = 0; keep <= DRAFT; keep += 3)
+        drafts = fmax(drafts, fmax(draft(want, n, snap, 1, keep, &rows), draft(want, n, snap, 2, keep, &rows)));
     memcpy(other, ids, SHARED * sizeof *ids);
     memcpy(other + SHARED, want, GREEDY * sizeof *want);
     run(other, 0, SHARED, 0);
@@ -147,16 +178,15 @@ static int state(const char *fix) {
     memcpy(snap, slot(CTX_K_SLIDE), SLIDE_REGION);
     memcpy(snap + SLIDE_REGION, slot(CTX_V_SLIDE), SLIDE_REGION);
     run(ids, SHARED, n, 0);
-    memcpy(slot(CTX_K_SLIDE), snap, SLIDE_REGION);
-    memcpy(slot(CTX_V_SLIDE), snap + SLIDE_REGION, SLIDE_REGION);
-    free(snap);
-    run(other, SHARED, SHARED + GREEDY, 0);
+    restore(snap);
+    free(snap);    run(other, SHARED, SHARED + GREEDY, 0);
     double shared = maxdiff(whole, logits());
     printf("state: %ld tokens in blocks of %d against one block, largest logit difference %.4g; snapshot after the prompt restored, "
            "last prompt token and %d tokens run again, largest logit difference %g; snapshot after %d shared tokens restored under "
-           "another prompt's caches, %d other tokens against a cold run, largest logit difference %g\n",
-           n, SPLIT, split, REPLAY, again, SHARED, GREEDY, shared);
-    return !(split <= SPLIT_TOL && again == 0 && shared == 0);
+           "another prompt's caches, %d other tokens against a cold run, largest logit difference %g; one and two draft blocks of %d with 0 "
+           "to %d rows kept against one block, largest logit difference %.2g in the last kept row and %g in the 2 tokens after it\n",
+           n, SPLIT, split, REPLAY, again, SHARED, GREEDY, shared, DRAFT, DRAFT, rows, drafts);
+    return !(split <= SPLIT_TOL && again == 0 && shared == 0 && rows <= SPLIT_TOL && drafts == 0);
 }
 
 int main(int argc, char **argv) {

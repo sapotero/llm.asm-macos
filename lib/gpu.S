@@ -1028,7 +1028,7 @@ _gpu_groupnorm:
     .p2align 2
 _gpu_conv4:
     mov     x3, #256
-    mov     x4, #7
+    mov     x4, #10
     mov     x5, #8
     mov     x6, #G_CV
     b       Lkern
@@ -1037,7 +1037,7 @@ _gpu_conv4:
     .p2align 2
 _gpu_gdp:
     mov     x3, #256
-    mov     x4, #5
+    mov     x4, #6
     mov     x5, #8
     mov     x6, #G_GD
     b       Lkern
@@ -1046,7 +1046,7 @@ _gpu_gdp:
     .p2align 2
 _gpu_conv4_keys:
     mov     x3, #256
-    mov     x4, #3
+    mov     x4, #5
     mov     x5, #8
     mov     x6, #G_CK
     b       Lkern

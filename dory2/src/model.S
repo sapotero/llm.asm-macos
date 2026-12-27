@@ -21,7 +21,22 @@
 #define GB_WANT 112
 #define GB_PAR 120
 #define GB_ARG 152
-#define GB_SIZE 216
+#define GB_XPRE 232
+#define GB_ABPRE 240
+#define GB_SIN 248
+#define GB_SOUT 256
+#define GB_SX 264
+#define GB_LOGITS 272
+#define GB_STASH 280
+#define GB_ALT 288
+#define GB_ROLL 296
+#define GB_N 304
+#define GB_SIZE 312
+#define DRAFT_ROWS (DRAFT_MAX + 1)
+#define STASH_AB (DRAFT_ROWS * MLP_DIM * 4)
+#define STASH_LAYER (STASH_AB + DRAFT_ROWS * GDP_AB * 4)
+#define STASH_BYTES (MAX_GDP_VLAYERS * STASH_LAYER)
+#define DRAFT_BYTES (DRAFT_ROWS * VOCAB * 4 + STASH_BYTES + 2 * SLIDE_REGION)
 
 #if HEAD_DIM * 2 != 1 << KV_SLOT_SHIFT || GB_BUFS * 8 != GB_ON || N_KV_HEADS != 8 || SPLIT_SUMS + N_HEADS * SPLIT_MAX * 8 > MLP_DIM * 4 * GPU_MAX_BLOCK
 #error "cache slot size or block buffer count do not match model.S"
@@ -98,6 +113,13 @@ _model_forward_block:
     load_address x1, msg_no_gpu
     b       fail
 
+    .globl  _model_block_logits
+    .p2align 4
+_model_block_logits:
+    load_address x9, gb
+    ldr     x0, [x9, #GB_LOGITS]
+    ret
+
     .globl  _model_block_len
     .p2align 4
 _model_block_len:
@@ -137,6 +159,19 @@ Lmgi_carve:
     add     x9, x9, #1
     cmp     x9, #GB_BUFS
     b.lo    Lmgi_carve
+    mov32   x0, DRAFT_BYTES
+    bl      _gpu_alloc
+    cbz     x0, Lmgi_nomem
+    str     x0, [x20, #GB_LOGITS]
+    mov32   x9, DRAFT_ROWS * VOCAB * 4
+    add     x0, x0, x9
+    str     x0, [x20, #GB_STASH]
+    mov32   x9, STASH_BYTES
+    add     x0, x0, x9
+    load_address x9, _g_ctx
+    ldr     x9, [x9, #CTX_K_SLIDE]
+    sub     x0, x0, x9
+    str     x0, [x20, #GB_ALT]
     mov     x8, #1
     str     x8, [x20, #GB_ON]
     mov     w0, #0
@@ -306,19 +341,40 @@ gb_join:
     b       _gpu_attn_join
 
     .p2align 4
+gb_pre:
+    ldr     x8, [x19, #GB_BIG]
+    ldr     x9, [x19, #GB_AB]
+    cbz     x0, Lpre_set
+    ldr     x8, [x19, #GB_SX]
+    mov32   x10, STASH_AB
+    add     x9, x8, x10
+    mov32   x10, STASH_LAYER
+    add     x10, x8, x10
+    str     x10, [x19, #GB_SX]
+Lpre_set:
+    stp     x8, x9, [x19, #GB_XPRE]
+    ret
+
+    .p2align 4
 gb_conv:
     add     x0, x19, #GB_ARG
-    ldr     x8, [x19, #GB_BIG]
+    ldr     x8, [x19, #GB_XPRE]
     ldr     x9, [x24, #LR_CONV]
     stp     x8, x9, [x0]
+    ldp     x10, x11, [x19, #GB_SIN]
     ldr     x8, [x20, #VR_STATE2]
+    add     x9, x8, x10
+    add     x8, x8, x11
+    ldr     x12, [x19, #GB_BIG]
+    stp     x9, x12, [x0, #16]
     ldr     x9, [x19, #GB_Z]
-    stp     x8, x9, [x0, #16]
-    ldr     x8, [x19, #GB_AB]
-    ldr     x9, [x24, #LR_DECAY]
     stp     x8, x9, [x0, #32]
+    ldr     x8, [x19, #GB_ABPRE]
+    ldr     x9, [x24, #LR_DECAY]
+    stp     x8, x9, [x0, #48]
     ldr     x8, [x24, #LR_DT]
-    str     x8, [x0, #48]
+    ldr     x9, [x19, #GB_AB]
+    stp     x8, x9, [x0, #64]
     add     x1, x19, #GB_PAR
     mov32   w8, MLP_DIM
     stp     w22, w8, [x1]
@@ -338,11 +394,14 @@ gb_delta:
     ldr     x8, [x19, #GB_BIG]
     ldr     x9, [x19, #GB_Z]
     stp     x8, x9, [x0]
+    ldp     x10, x11, [x19, #GB_SIN]
+    ldr     x12, [x20, #VR_STATE]
     ldr     x8, [x19, #GB_AB]
-    ldr     x9, [x20, #VR_STATE]
+    add     x9, x12, x10
     stp     x8, x9, [x0, #16]
     ldr     x8, [x19, #GB_O]
-    str     x8, [x0, #32]
+    add     x9, x12, x11
+    stp     x8, x9, [x0, #32]
     add     x1, x19, #GB_PAR
     mov32   w8, MLP_DIM
     stp     w22, w8, [x1]
@@ -462,6 +521,11 @@ gpu_layers:
     mov     x22, x1
     mov     x23, x2
     stp     x0, x3, [x19, #GB_TOKENS]
+    stp     xzr, x1, [x19, #GB_ROLL]
+    mov     x9, #DRAFT_ROWS
+    cmp     x3, #2
+    ccmp    x1, x9, #0, eq
+    b.hi    Ldraft_long
     ldr     x21, [x28, #CTX_K_SLIDE]
     cbnz    x23, Lsync
     mov     x0, x21
@@ -469,13 +533,25 @@ gpu_layers:
     bl      _bzero
 Lsync:
     ldr     x8, [x21, #STATE_POS]
+    ldp     x9, x10, [x21, #STATE_DRAFT_N]
+    cbz     x9, Lplain
+    subs    x9, x23, x10
+    b.lo    Lplain
+    cmp     x23, x8
+    b.hs    Lplain
+    add     x9, x9, #1
+    str     x9, [x19, #GB_ROLL]
+    b       Lgo
+Lplain:
     add     x9, x23, x22
     cmp     x9, x8
     b.ls    Lreplay
     cmp     x23, x8
     b.ne    Lsync_fail
+Lgo:
     mov     x8, #-1
     str     x8, [x21, #STATE_POS]
+    str     xzr, [x21, #STATE_DRAFT_N]
 
     ldr     x8, [x19, #GB_TOKENS]
     ldr     x9, [x19, #GB_HIN]
@@ -498,9 +574,50 @@ Lembed_row:
     prof_lap PROF_EMBED
 
     bl      _gpu_begin
+    ldr     x9, [x19, #GB_STASH]
+    str     x9, [x19, #GB_SX]
+    ldr     x25, [x21, #STATE_ALT]
+    ldr     x26, [x19, #GB_ALT]
     mov32   x8, CTX_VL
     add     x20, x28, x8
     ldr     x21, [x28, #CTX_VLAYERS]
+    ldr     x9, [x19, #GB_ROLL]
+    cbz     x9, Lstate
+    sub     x22, x9, #1
+    cmp     x25, #0
+    csel    x8, x26, xzr, eq
+    stp     x8, xzr, [x19, #GB_SIN]
+Lroll:
+    ldr     x8, [x20, #VR_KIND]
+    cmp     x8, #CH_M
+    b.ne    Lroll_next
+    ldr     x24, [x20, #VR_LR]
+    mov     x0, #1
+    bl      gb_pre
+    bl      _gpu_barrier
+    gcall   gb_conv
+    gcall   gb_keys
+    bl      _gpu_barrier
+    gcall   gb_delta
+Lroll_next:
+    add     x20, x20, #VR_SIZE
+    subs    x21, x21, #1
+    b.ne    Lroll
+    ldr     x22, [x19, #GB_N]
+    ldr     x9, [x19, #GB_STASH]
+    str     x9, [x19, #GB_SX]
+    mov     x25, #0
+    mov32   x8, CTX_VL
+    add     x20, x28, x8
+    ldr     x21, [x28, #CTX_VLAYERS]
+Lstate:
+    cmp     x25, #0
+    csel    x8, xzr, x26, eq
+    ldr     x9, [x19, #GB_WANT]
+    cmp     x9, #2
+    ccmp    x25, #0, #0, eq
+    csel    x9, x26, xzr, eq
+    stp     x8, x9, [x19, #GB_SIN]
 Llayer:
     ldr     x24, [x20, #VR_LR]
     ldr     x8, [x20, #VR_RES]
@@ -576,12 +693,16 @@ Lattn_done:
     stage   PROF_O
     b       Lmixed
 Lgdp:
-    project LR_V, GB_BIG, 0, GDP_STEPS * DIM, MLP_DIM
-    project LR_K, GB_BIG, GDP_STEPS * DIM * 4, GDP_STEPS * GDP_KEYS, MLP_DIM
-    project LR_Q, GB_BIG, GDP_STEPS * (DIM + GDP_KEYS) * 4, GDP_KEYS, MLP_DIM
+    ldr     x0, [x19, #GB_WANT]
+    cmp     x0, #2
+    cset    x0, eq
+    bl      gb_pre
+    project LR_V, GB_XPRE, 0, GDP_STEPS * DIM, MLP_DIM
+    project LR_K, GB_XPRE, GDP_STEPS * DIM * 4, GDP_STEPS * GDP_KEYS, MLP_DIM
+    project LR_Q, GB_XPRE, GDP_STEPS * (DIM + GDP_KEYS) * 4, GDP_KEYS, MLP_DIM
     project LR_Z, GB_Z, 0, DIM, DIM
-    project LR_A, GB_AB, 0, GDP_HEADS, GDP_AB
-    project LR_B, GB_AB, GDP_HEADS * 4, GDP_STEPS * GDP_HEADS, GDP_AB
+    project LR_A, GB_ABPRE, 0, GDP_HEADS, GDP_AB
+    project LR_B, GB_ABPRE, GDP_HEADS * 4, GDP_STEPS * GDP_HEADS, GDP_AB
     stage   PROF_GDP_PROJ
     bl      _gpu_barrier
     gcall   gb_conv
@@ -609,8 +730,8 @@ Lmixed:
     bl      seam_exit
 Lcommit_layer:
     add     x20, x20, #VR_SIZE
-    cmp     x22, #1
-    b.eq    Lnext
+    cmp     x22, #DRAFT_ROWS
+    b.ls    Lnext
     bl      _gpu_commit
     gcall   _gpu_wait
     prof_lap PROF_EMPTY
@@ -626,8 +747,11 @@ Lnext:
     ldr     x8, [x19, #GB_WANT]
     cbz     x8, Lcommit
     bl      _gpu_barrier
+    ldr     x8, [x19, #GB_WANT]
+    cmp     x8, #2
+    csinc   x27, x22, xzr, eq
     ldr     x0, [x19, #GB_ST]
-    sub     x9, x22, #1
+    sub     x9, x22, x27
     mov32   x10, DIM * 4
     madd    x0, x9, x10, x0
     ldr     x1, [x19, #GB_X]
@@ -635,7 +759,7 @@ Lnext:
     ldr     x3, [x28, #CTX_ZEROS]
     mov     x4, #DIM
     mov     x5, #1
-    mov     x6, #1
+    mov     x6, x27
     gcall   gb_gn
     stage   PROF_NORM
     bl      _gpu_barrier
@@ -643,12 +767,16 @@ Lnext:
     mov     x1, #0
     ldr     x2, [x19, #GB_X]
     ldr     x3, [x28, #CTX_LOGITS]
+    ldr     x9, [x19, #GB_LOGITS]
+    ldr     x8, [x19, #GB_WANT]
+    cmp     x8, #2
+    csel    x3, x9, x3, eq
     mov32   x4, VOCAB
     mov     x5, #DIM
-    mov     x6, #0
-    mov     x7, #0
+    mov     x6, #DIM
+    mov     x7, x4
     mov     x8, #0
-    mov     x11, #1
+    mov     x11, x27
     gcall   gb_mm_cols
     stage   PROF_HEAD
 Lcommit:
@@ -658,7 +786,15 @@ Lcommit:
     ldr     x21, [x28, #CTX_K_SLIDE]
     add     x10, x23, x22
     str     x10, [x21, #STATE_POS]
+    ldr     x9, [x19, #GB_SOUT]
+    cmp     x9, #0
+    cset    x9, ne
+    str     x9, [x21, #STATE_ALT]
     ldr     x8, [x19, #GB_WANT]
+    cmp     x8, #2
+    csel    x9, x22, xzr, eq
+    stp     x9, x23, [x21, #STATE_DRAFT_N]
+    b.eq    Ldone
     cbz     x8, Ldone
     str     x10, [x21, #STATE_LOGITS_POS]
     mov32   x9, STATE_LOGITS
@@ -691,6 +827,9 @@ Lsync_fail:
     stp     x8, x23, [sp]
     load_address x1, msg_sync
     b       fail
+Ldraft_long:
+    load_address x1, msg_draft
+    b       fail
 
     .p2align 4
 gpu_fail:
@@ -708,6 +847,8 @@ msg_gpu_nomem:
     .asciz  "[asm-llm] gpu: disabled, cannot allocate the GPU block buffers\n"
 msg_sync:
     .asciz  "error: the recurrent state holds %ld tokens, a block at position %ld cannot follow it\n"
+msg_draft:
+    .asciz  "error: a draft block does not fit the draft buffers\n"
 msg_no_gpu:
     .ascii  "error: "
     .ascii  MODEL_NAME

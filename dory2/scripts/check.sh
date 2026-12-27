@@ -34,6 +34,12 @@ fi
 step stop stop
 step server node tests/server_test.mjs
 step snap node tests/snap_test.mjs
+step draft node tests/draft_test.mjs
+grep -h -e "tok/s" -e "drafts:" "$log/draft"
+if [ -f models/dory2.0-4b-nvfp4/model-00001-of-00002.safetensors ]; then
+  step draft-nvfp4 env MODEL=models/dory2.0-4b-nvfp4 node tests/draft_test.mjs
+  grep -h -e "tok/s" -e "drafts:" "$log/draft-nvfp4"
+fi
 
 if [ -n "$failed" ]; then
   echo "check failed:$failed"
